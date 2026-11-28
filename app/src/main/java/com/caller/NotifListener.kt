@@ -69,6 +69,8 @@ class NotifListener : NotificationListenerService() {
 
     private fun toMessage(sbn: StatusBarNotification): JSONObject? {
         if (sbn.packageName == packageName || sbn.isOngoing) return null
+        // Bank and UPI notifications carry OTPs and balances: they stay on the phone.
+        if (isPaymentApp(sbn.packageName)) return null
         val n = sbn.notification ?: return null
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         val extras = n.extras ?: return null
@@ -76,6 +78,8 @@ class NotifListener : NotificationListenerService() {
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return null
+        // An OTP from any app (an SMS app, a bank) stays on the phone too.
+        if (extractOtpCode("$title $text").isNotEmpty()) return null
         return JSONObject()
             .put("t", "notif")
             .put("key", sbn.key)

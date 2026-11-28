@@ -4079,35 +4079,8 @@ class MyInCallService : InCallService() {
             }
 
             private fun getForegroundPackageName(lookbackMs: Long = 6 * 60 * 60 * 1000L): String {
-                var currentApp = ""
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        val usageStatsManager = getSystemService(USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager
-                        if (usageStatsManager != null) {
-                            val time = System.currentTimeMillis()
-                            val events = usageStatsManager.queryEvents(time - lookbackMs, time)
-                            val event = android.app.usage.UsageEvents.Event()
-                            @Suppress("DEPRECATION")
-                            val resumedType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED
-                            } else {
-                                android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
-                            }
-                            while (events.hasNextEvent()) {
-                                events.getNextEvent(event)
-                                if (event.eventType == resumedType) currentApp = event.packageName.orEmpty()
-                            }
-                        }
-                    } else {
-                        val activityManager = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
-                        @Suppress("DEPRECATION")
-                        val tasks = activityManager?.getRunningTasks(1)
-                        if (!tasks.isNullOrEmpty()) {
-                            currentApp = tasks[0].topActivity?.packageName.orEmpty()
-                        }
-                    }
-                } catch (_: Exception) {}
-                return currentApp.takeUnless { it.equals("UNKNOWN", ignoreCase = true) }.orEmpty()
+                val time = System.currentTimeMillis()
+                return lastResumedPackage(this, time - lookbackMs, time)
             }
 
             private fun resolveIncomingCallNotificationDecision(

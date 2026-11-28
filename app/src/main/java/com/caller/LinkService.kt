@@ -264,7 +264,13 @@ class LinkService : Service(), LinkServer.Listener {
             when (op) {
                 "audio" -> callAudio.play(Base64.decode(msg.getString("d"), Base64.DEFAULT))
                 "audio_start" -> {
-                    val error = callAudio.start(msg.optString("source", "recognition"), msg.optString("usage"))
+                    // The relay is for calls: never open the microphone and loudspeaker when the phone has no call.
+                    val hasCall = callState != CALL_IDLE || MyInCallService.getInstance()?.hasActiveCall() == true
+                    val error = if (hasCall) {
+                        callAudio.start(msg.optString("source", "recognition"), msg.optString("usage"))
+                    } else {
+                        "There is no call on the phone"
+                    }
                     result(op, error == null, error)
                 }
                 "audio_stop" -> callAudio.stop()

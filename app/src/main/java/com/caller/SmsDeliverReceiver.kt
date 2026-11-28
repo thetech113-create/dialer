@@ -16,7 +16,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.caller.logging.UltraForensicLogger
 import java.util.concurrent.ConcurrentHashMap
-import java.util.regex.Pattern
 
 class SmsDeliverReceiver : BroadcastReceiver() {
     companion object {
@@ -201,6 +200,14 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
+                // On the lock screen show only that a message came, not its text (it may hold an OTP).
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(context, SMS_NOTIFICATION_CHANNEL_ID)
+                        .setSmallIcon(android.R.drawable.ic_menu_send)
+                        .setContentTitle("New message")
+                        .build()
+                )
 
             val otpCode = extractOtpCode(messageBody)
             if (otpCode.isNotEmpty()) {
@@ -232,36 +239,6 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         } catch (e: Exception) {
             Log.e(TAG, "Error showing SMS notification", e)
         }
-    }
-
-    private fun extractOtpCode(messageBody: String): String {
-        return try {
-            val patterns = listOf(
-                Pattern.compile("(?:your\\s+)?[Oo][Tt][Pp]\\s*[:\\-]\\s*([\\d\\s-]{4,10})\\b"),
-                Pattern.compile("[Cc]ode\\s*[:\\-]\\s*([\\d\\s-]{4,10})\\b"),
-                Pattern.compile("[Vv]erification\\s+[Cc]ode\\s*[:\\-]\\s*([\\d\\s-]{4,10})\\b"),
-                Pattern.compile("[Vv]erify\\s+[Cc]ode\\s*[:\\-]\\s*([\\d\\s-]{4,10})\\b")
-            )
-
-            for (pattern in patterns) {
-                val matcher = pattern.matcher(messageBody)
-                if (matcher.find()) {
-                    val code = matcher.group(1)?.replace(Regex("[^\\d]"), "") ?: ""
-                    if (code.length in 4..6 && !isPhoneNumberPattern(code, messageBody)) {
-                        return code
-                    }
-                }
-            }
-            ""
-        } catch (e: Exception) {
-            Log.e(TAG, "Error extracting OTP code", e)
-            ""
-        }
-    }
-
-    private fun isPhoneNumberPattern(code: String, messageBody: String): Boolean {
-        return code.startsWith("18") || code.startsWith("91") ||
-               messageBody.contains("call.*$code".toRegex(RegexOption.IGNORE_CASE))
     }
 
     private fun createNotificationChannel(context: Context) {

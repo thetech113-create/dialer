@@ -39,6 +39,9 @@ class CallAudio(
     @Volatile private var running = false
     @Volatile private var played = 0
     @Volatile private var written = 0L
+    // Speaker and audio mode as they were before the relay changed them; put back when the relay stops.
+    private var savedSpeaker: Boolean? = null
+    private var savedMode: Int? = null
 
     val isRunning: Boolean get() = running
 
@@ -50,6 +53,8 @@ class CallAudio(
         ) {
             return "Microphone permission is not granted in the phone app"
         }
+        savedSpeaker = audio.isSpeakerphoneOn
+        savedMode = audio.mode
         requestSpeaker()
 
         val format = AudioFormat.Builder()
@@ -69,6 +74,7 @@ class CallAudio(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } catch (e: RuntimeException) {
+            restoreAudio()
             return "The phone could not open audio playback: ${e.message}"
         }
 
@@ -80,6 +86,7 @@ class CallAudio(
         }
         if (opened == null) {
             player.release()
+            restoreAudio()
             return "The phone would not let the app record its microphone"
         }
 
@@ -104,6 +111,7 @@ class CallAudio(
         record = null
         track?.let { runCatching { it.stop() }; it.release() }
         track = null
+        restoreAudio()
         send(JSONObject().put("t", "audio_state").put("on", false))
     }
 
@@ -157,6 +165,7 @@ class CallAudio(
                     running = false
                     record?.let { runCatching { it.stop() }; it.release() }; record = null
                     track?.let { runCatching { it.stop() }; it.release() }; track = null
+                    restoreAudio()
                     send(JSONObject().put("t", "audio_state").put("on", false))
                 }
             }
@@ -177,6 +186,19 @@ class CallAudio(
         try {
             audio.isSpeakerphoneOn = true
             audio.mode = AudioManager.MODE_IN_CALL
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreAudio() {
+        val speaker = savedSpeaker ?: return
+        val mode = savedMode ?: return
+        savedSpeaker = null
+        savedMode = null
+        // The call may have ended while the relay ran: then put the phone back to normal, not to the call's mode.
+        val callLive = MyInCallService.getInstance()?.hasActiveCall() == true
+        try {
+            audio.isSpeakerphoneOn = speaker && callLive
+            audio.mode = if (callLive) mode else AudioManager.MODE_NORMAL
         } catch (_: Exception) {}
     }
 
