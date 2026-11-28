@@ -2179,14 +2179,9 @@ class MyInCallService : InCallService() {
             private fun playIncomingRingtoneIfNeeded(
                 callKey: String,
                 phoneNumber: String = "",
+                contactName: String = "",
                 surface: String = ""
             ) {
-                val normalizedNumber = buildP2PNumberSnapshot(phoneNumber).normalized.ifBlank { phoneNumber }
-                val customAlias = CallerAnnouncementManager.getAlias(this, normalizedNumber)
-                if (customAlias.isNotBlank()) {
-                    CallerAnnouncementManager.announce(this, customAlias)
-                }
-
                 Log.e("CMF_RINGTONE_DEBUG", "=== RINGTONE PLAYBACK START ===")
                 Log.e("CMF_RINGTONE_DEBUG", "Device: ${Build.MANUFACTURER} ${Build.BRAND} ${Build.MODEL}")
                 Log.e("CMF_RINGTONE_DEBUG", "OS: ${Build.VERSION.RELEASE} SDK: ${Build.VERSION.SDK_INT}")
@@ -2277,6 +2272,10 @@ class MyInCallService : InCallService() {
                 candidates.add(android.provider.Settings.System.DEFAULT_RINGTONE_URI)
                 findInternalRingtoneUri(safeContext)?.let(candidates::add)
 
+                // Like Google's Phone app (CallAnnouncer.onCallRingingStarted), the name is spoken because a real call
+                // starts ringing, whether it shows full screen or as a banner; it stops with the ringing
+                // (stopIncomingRingtone: answer, reject, silence, hang-up, missed).
+                CallerAnnouncementManager.announceIncomingCaller(this, phoneNumber, contactName)
                 if (!startSystemRingtone(safeContext, candidates.toList(), attributes)) {
                     Log.e("CMF_RINGTONE_DEBUG", "EXCEPTION: no playable ringtone URI among $candidates")
                 }
@@ -4186,6 +4185,7 @@ class MyInCallService : InCallService() {
                 playIncomingRingtoneIfNeeded(
                     callKey = incomingNotificationCallKey,
                     phoneNumber = phoneNumber,
+                    contactName = contactName,
                     surface = if (allowFullScreen) "fullscreen_allowed" else "notification_only"
                 )
 

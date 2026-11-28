@@ -1129,24 +1129,10 @@ private fun ModernCallingScreenLayout(
 
         val palette = UnifiedUiSystem.rememberPalette()
 
-        LaunchedEffect(
-            callState.isInCall,
-            callState.isRinging,
-            callState.isTerminal,
-            isEnding,
-            localAnswerRequested,
-            callState.phoneNumber,
-            callState.contactName
-        ) {
-            if (callState.isInCall && callState.isRinging && !callState.isTerminal && !isEnding && !localAnswerRequested) {
-                CallerAnnouncementManager.announceIncomingCaller(
-                    context = context,
-                    phoneNumber = callState.phoneNumber,
-                    contactName = callState.contactName
-                )
-            } else {
-                CallerAnnouncementManager.stop()
-            }
+        // The call service speaks the name while a real call rings (it also covers the banner); the screen only
+        // stops it at once when the user answers or ends here. A screen opened with no call never speaks.
+        LaunchedEffect(isEnding, localAnswerRequested) {
+            if (isEnding || localAnswerRequested) CallerAnnouncementManager.stop()
         }
 
         DisposableEffect(Unit) {
