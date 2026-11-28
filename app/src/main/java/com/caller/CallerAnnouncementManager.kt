@@ -108,9 +108,8 @@ object CallerAnnouncementManager {
     private const val PREFS_NAME = "caller_announcement_prefs"
     private const val KEY_ENABLED = "announcements_enabled"
     private const val KEY_ALIAS_RULES_JSON = "custom_alias_rules_v2_json"
-    // Language of the voice that speaks the name: "en" (English, India - the default), "hi" (Hindi) or "kn" (Kannada).
-    // An Indian-language voice says Indian names with Indian sounds ("Hamsa", not "Hyamsa").
-    private const val KEY_VOICE_LANGUAGE = "announcement_voice_language"
+    // Contact names are respelled for the English voice so they sound Indian ("Hamsa" -> "Humsaa", IndianNameSpeech.kt).
+    private const val KEY_INDIAN_NAMES = "announcement_indian_names"
     private const val NAME_KEY_PREFIX = "name_alias:"
     private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
     private const val REPEAT_DELAY_MS = 3200L
@@ -263,7 +262,7 @@ object CallerAnnouncementManager {
                     val engine = tts ?: return@post
                     isTtsInitialized = true
 
-                    configureInstalledVoiceAndLanguage(engine, getVoiceLanguage(appCtx))
+                    configureInstalledVoiceAndLanguage(engine)
                     engine.setPitch(1.0f)
                     engine.setSpeechRate(1.0f)
                     engine.setAudioAttributes(
@@ -348,41 +347,14 @@ object CallerAnnouncementManager {
      * Selects a verified installed voice on disk so Samsung devices with Locale en_IN
      * never fail silently due to KEY_FEATURE_NOT_INSTALLED.
      */
-    fun getVoiceLanguage(context: Context): String =
-        prefsContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_VOICE_LANGUAGE, "en") ?: "en"
+    fun isIndianNamesEnabled(context: Context): Boolean =
+        prefsContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_INDIAN_NAMES, true)
 
-    /** Saves the voice language and switches the voice at once, so the next announcement or test uses it. */
-    fun setVoiceLanguage(context: Context, language: String) {
-        val appCtx = safeAppContext(context)
-        prefsContext(appCtx).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_VOICE_LANGUAGE, language).apply()
-        mainHandler.post { tts?.takeIf { isTtsInitialized }?.let { configureInstalledVoiceAndLanguage(it, language) } }
+    fun setIndianNamesEnabled(context: Context, enabled: Boolean) {
+        prefsContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_INDIAN_NAMES, enabled).apply()
     }
 
-    /** An installed Indian-language voice for [language]; false (and the English voice stays) when there is none. */
-    private fun selectIndianLanguageVoice(engine: TextToSpeech, language: String): Boolean {
-        val voice = runCatching {
-            val voices = (engine.voices ?: emptySet()).filter { v ->
-                !(v.features ?: emptySet()).contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) &&
-                    v.locale?.language.equals(language, ignoreCase = true)
-            }
-            voices.firstOrNull { !it.isNetworkConnectionRequired && it.locale.country.equals("IN", ignoreCase = true) }
-                ?: voices.firstOrNull { !it.isNetworkConnectionRequired } ?: voices.firstOrNull()
-        }.getOrNull()
-        if (voice != null && runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS) {
-            UltraForensicLogger.info(FORENSIC_COMP, "VOICE_SELECTED", "name=${voice.name} locale=${voice.locale}")
-            return true
-        }
-        val locale = Locale(language, "IN")
-        if (runCatching { engine.setLanguage(locale) }.getOrDefault(TextToSpeech.ERROR) >= TextToSpeech.LANG_AVAILABLE) {
-            UltraForensicLogger.info(FORENSIC_COMP, "LOCALE_SELECTED", "locale=$locale")
-            return true
-        }
-        UltraForensicLogger.info(FORENSIC_COMP, "VOICE_UNAVAILABLE", "language=$language: keeping the English voice")
-        return false
-    }
-
-    private fun configureInstalledVoiceAndLanguage(engine: TextToSpeech, language: String = "en") {
-        if (language != "en" && selectIndianLanguageVoice(engine, language)) return
+    private fun configureInstalledVoiceAndLanguage(engine: TextToSpeech) {
         val preferredLocales = listOf(
             Locale("en", "IN"),
             Locale.getDefault(),
@@ -687,7 +659,8 @@ object CallerAnnouncementManager {
         val customAlias = getAlias(appCtx, phoneNumber, resolvedContactName)
         val spokenIdentity = when {
             customAlias.isNotBlank() -> customAlias
-            !resolvedContactName.isNullOrBlank() -> resolvedContactName
+            !resolvedContactName.isNullOrBlank() ->
+                if (isIndianNamesEnabled(appCtx)) indianNameForEnglishVoice(resolvedContactName) else resolvedContactName
             phoneNumber.isNotBlank() -> formatNumberForSpeech(phoneNumber)
             else -> "Unknown caller"
         }
@@ -700,8 +673,10 @@ object CallerAnnouncementManager {
         announce(appCtx, spokenIdentity, repeatWhileRinging = true)
     }
 
-    fun testAnnouncementPreview(context: Context, spokenAlias: String) {
-        val cleaned = spokenAlias.trim().ifBlank { "Amma" }
+    /** [asContactName]: speak it the way a saved contact's name is spoken (respelled when Indian names is on). */
+    fun testAnnouncementPreview(context: Context, spokenAlias: String, asContactName: Boolean = false) {
+        val typed = spokenAlias.trim().ifBlank { "Amma" }
+        val cleaned = if (asContactName && isIndianNamesEnabled(context)) indianNameForEnglishVoice(typed) else typed
         val text = buildIncomingCallAnnouncementPhrase(cleaned)
         val appCtx = safeAppContext(context)
         appContextRef = appCtx
@@ -989,7 +964,7 @@ private val QUICK_SPOKEN_PRESETS = listOf(
     "Amma", "Appa", "Akka", "Anna", "Ajji", "Home", "Boss"
 )
 
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallerAnnouncementSettingsCard(
     contacts: List<Contact> = emptyList(),
@@ -1077,32 +1052,35 @@ fun CallerAnnouncementSettingsCard(
             Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Voice language for every name: an Indian-language voice says Indian names with Indian sounds.
-            var voiceLanguage by remember { mutableStateOf(CallerAnnouncementManager.getVoiceLanguage(context)) }
+            // Every contact name is said the Indian way by the English voice; contacts stay saved as they are.
+            var indianNames by remember { mutableStateOf(CallerAnnouncementManager.isIndianNamesEnabled(context)) }
             var tryName by remember { mutableStateOf("Hamsa") }
-            Text(
-                text = "Voice for names",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Hindi or Kannada says Indian names the Indian way for every caller. Press Test to hear it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("en" to "English", "hi" to "Hindi", "kn" to "Kannada").forEach { (code, label) ->
-                    androidx.compose.material3.FilterChip(
-                        selected = voiceLanguage == code,
-                        onClick = {
-                            voiceLanguage = code
-                            CallerAnnouncementManager.setVoiceLanguage(context, code)
-                        },
-                        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Say names the Indian way",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (indianNames) "Hamsa is said \"Humsaa\", not \"Hyamsa\". Press Test to hear any name."
+                        else "Names are read with English spelling rules",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Switch(
+                    checked = indianNames,
+                    onCheckedChange = { enabled ->
+                        indianNames = enabled
+                        CallerAnnouncementManager.setIndianNamesEnabled(context, enabled)
+                    }
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1115,7 +1093,7 @@ fun CallerAnnouncementSettingsCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
-                    onClick = { CallerAnnouncementManager.testAnnouncementPreview(context, tryName) },
+                    onClick = { CallerAnnouncementManager.testAnnouncementPreview(context, tryName, asContactName = true) },
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Test", fontSize = 13.sp) }
             }
