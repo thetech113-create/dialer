@@ -1287,6 +1287,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // A call notification left behind by an earlier call (app killed mid-call) goes as soon as the app is opened.
+        clearLeftoverCallNotifications(this, "main_resume")
         isMainActivityVisible = true
         incomingUiGateMainVisible = true
         applyDeferredKeypadClear("onResume")

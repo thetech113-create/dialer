@@ -23,3 +23,30 @@ class StaleIncomingLaunchTest {
         assertFalse(isStaleIncomingLaunch(stateHint = null, phoneHasLiveCall = false))
     }
 }
+
+class StaleCallScreenLaunchTest {
+    @Test
+    fun requestFromAnEarlierCallSessionIsRefused() {
+        // The 18:28:50 case after a restart: the old notification carries the 15:54 call's session.
+        assertTrue(isStaleCallScreenLaunch("RINGING", phoneHasLiveCall = false, launchSessionId = "s_old", currentSessionId = ""))
+        // Even while another (real) call is live, a request stamped for an older session does not open.
+        assertTrue(isStaleCallScreenLaunch("ACTIVE", phoneHasLiveCall = true, launchSessionId = "s_old", currentSessionId = "s_new"))
+    }
+
+    @Test
+    fun requestOfTheCurrentSessionWithNoCallIsRefused() {
+        assertTrue(isStaleCallScreenLaunch("ACTIVE", phoneHasLiveCall = false, launchSessionId = "s1", currentSessionId = "s1"))
+    }
+
+    @Test
+    fun currentCallStillOpens() {
+        assertFalse(isStaleCallScreenLaunch("RINGING", phoneHasLiveCall = true, launchSessionId = "s1", currentSessionId = "s1"))
+        assertFalse(isStaleCallScreenLaunch("ACTIVE", phoneHasLiveCall = true, launchSessionId = "s1", currentSessionId = "s1"))
+    }
+
+    @Test
+    fun widgetLaunchWithoutSessionIsLeftAlone() {
+        // Right after the widget places a call, before the phone reports it.
+        assertFalse(isStaleCallScreenLaunch("DIALING", phoneHasLiveCall = false, launchSessionId = null, currentSessionId = ""))
+    }
+}

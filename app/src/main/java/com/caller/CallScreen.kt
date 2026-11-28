@@ -38,8 +38,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
-import android.telecom.TelecomManager
-import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.TextureView
 import android.graphics.SurfaceTexture
@@ -249,6 +247,22 @@ internal fun showSecondaryCallAction(primaryState: String?, secondaryState: Stri
  */
 internal fun isStaleIncomingLaunch(stateHint: String?, phoneHasLiveCall: Boolean): Boolean =
     stateHint == "RINGING" && !phoneHasLiveCall
+
+/**
+ * A call screen request left over from an earlier call: a ringing one while the phone has no call, or one that the
+ * call service stamped for a call session ([launchSessionId]) that is not the current one, or while no call is live.
+ * Requests without a session (the widget, right after it places a call) are judged by the ringing rule only.
+ */
+internal fun isStaleCallScreenLaunch(
+    stateHint: String?,
+    phoneHasLiveCall: Boolean,
+    launchSessionId: String?,
+    currentSessionId: String
+): Boolean {
+    if (isStaleIncomingLaunch(stateHint, phoneHasLiveCall)) return true
+    val launchSession = launchSessionId.orEmpty()
+    return launchSession.isNotBlank() && (launchSession != currentSessionId || !phoneHasLiveCall)
+}
 
 private fun secondaryCallActionText(secondaryState: String?): String {
     return if (secondaryState == "RINGING") "Swap & answer" else "Swap"
@@ -1666,26 +1680,14 @@ class CallActivity : ComponentActivity() {
         )
     }
 
-    private fun hasLiveCall(): Boolean {
-        if (MyInCallService.getInstance()?.hasActiveCall() == true) {
-            return true
-        }
+    private fun hasLiveCall(): Boolean = phoneHasLiveCall(this)
 
-        val telecomInCall = try {
-            (getSystemService(Context.TELECOM_SERVICE) as TelecomManager).isInCall
-        } catch (_: Exception) {
-            false
-        }
-        val telephonyState = try {
-            (getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).callState
-        } catch (_: Exception) {
-            TelephonyManager.CALL_STATE_IDLE
-        }
-
-        return telecomInCall ||
-            telephonyState == TelephonyManager.CALL_STATE_RINGING ||
-            telephonyState == TelephonyManager.CALL_STATE_OFFHOOK
-    }
+    private fun isStaleLaunch(intent: Intent?): Boolean = isStaleCallScreenLaunch(
+        stateHint = intent?.getStringExtra(CALL_UI_EXTRA_STATE_HINT),
+        phoneHasLiveCall = hasLiveCall(),
+        launchSessionId = intent?.getStringExtra(CALL_UI_EXTRA_SESSION_ID),
+        currentSessionId = MyInCallService.currentCallUiSessionId()
+    )
 
     /** The session a launch is for: the id it carries, else the service's current one (a launch from a notification has none). */
     private fun sessionIdOf(intent: Intent?): String =
@@ -1849,8 +1851,9 @@ class CallActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         logCallActivityLifecycle("onNewIntent", "action=${intent?.action.orEmpty()}")
-        if (isTerminalHint(intent) || !hasLiveCall()) {
-            Log.w(CALL_UI_FORENSIC_TAG, "onNewIntent blocked: terminal hint or no live call")
+        if (isTerminalHint(intent) || !hasLiveCall() || isStaleLaunch(intent)) {
+            Log.w(CALL_UI_FORENSIC_TAG, "onNewIntent blocked: terminal hint, no live call, or a request from an earlier call")
+            clearLeftoverCallNotifications(this, "call_screen_new_intent_blocked")
             finishCallUiAfterCall("new_intent_terminal_or_no_live_call")
             return
         }
@@ -1896,8 +1899,9 @@ class CallActivity : ComponentActivity() {
             finishCallUiAfterCall("onCreate_terminal_no_live_call")
             return
         }
-        if (isStaleIncomingLaunch(intent?.getStringExtra(CALL_UI_EXTRA_STATE_HINT), hasLiveCall())) {
-            Log.w(CALL_UI_FORENSIC_TAG, "onCreate blocked: ringing launch but the phone has no call (leftover launch)")
+        if (isStaleLaunch(intent)) {
+            Log.w(CALL_UI_FORENSIC_TAG, "onCreate blocked: a request left over from an earlier call (no matching live call)")
+            clearLeftoverCallNotifications(this, "call_screen_launch_blocked")
             finishCallUiAfterCall("onCreate_stale_incoming_no_live_call")
             return
         }
