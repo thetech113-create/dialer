@@ -252,6 +252,11 @@ object AccountDeviceHistoryManager {
     private val lastDirectSyncMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     // account key + peer id -> last time all alternative topic names of a silent peer were probed.
     private val altTopicProbeAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    // Sealed link documents (CloudDocSeal.kt). A phone seals a link's documents only once the other phone has shown,
+    // with a sealed marker of its own, that it can open them: an older build on the other side keeps getting plain ones.
+    private const val KEY_CLOUD_SEALED_LINKS = "cloud_sealed_links_v1"
+    private const val KEY_LAST_PUBLISHED_SEAL_MARKER = "last_published_seal_marker"
+    private val sealMarkerProbeAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val ALT_TOPIC_PROBE_INTERVAL_MS = 10 * 60 * 1000L
     private val stateListeners = CopyOnWriteArrayList<() -> Unit>()
 
@@ -1341,7 +1346,7 @@ object AccountDeviceHistoryManager {
         }
     }
 
-    private class CloudResult(val code: Int, val body: String?, val error: String?) {
+    private class CloudResult(val code: Int, val body: String?, val error: String?, val bodies: List<String> = emptyList()) {
         val ok: Boolean get() = error == null && code in 200..299
     }
 
@@ -1370,16 +1375,12 @@ object AccountDeviceHistoryManager {
                 if (lines.isEmpty()) {
                     return@use CloudResult(404, null, null)
                 }
-                for (line in lines.reversed()) {
-                    runCatching {
-                        val msgObj = JSONObject(line)
-                        val innerMsg = msgObj.optString("message").trim()
-                        if (innerMsg.startsWith("{") || innerMsg.startsWith("[")) {
-                            return@use CloudResult(200, innerMsg, null)
-                        }
-                    }
+                val messages = lines.mapNotNull { line ->
+                    runCatching { JSONObject(line).optString("message").trim() }.getOrNull()
+                        ?.takeIf { it.startsWith("{") || it.startsWith("[") }
                 }
-                return@use CloudResult(404, null, null)
+                if (messages.isEmpty()) return@use CloudResult(404, null, null)
+                return@use CloudResult(200, messages.last(), null, messages)
             }
             CloudResult(resp.code, rawBody, null)
         }
@@ -1419,6 +1420,54 @@ object AccountDeviceHistoryManager {
         notifyStateChanged()
     }
 
+    private fun linkPeerOpensSealedDocs(context: Context, accountId: String): Boolean =
+        accountId.startsWith(LINK_ACCOUNT_PREFIX) &&
+            accountId in getPrefs(context).getStringSet(KEY_CLOUD_SEALED_LINKS, emptySet()).orEmpty()
+
+    private fun sealForCloud(accountId: String, json: String): String {
+        val (iv, ct) = sealCloudText(accountId, json)
+        return JSONObject().put("enc", 1).put("iv", iv).put("ct", ct).toString()
+    }
+
+    /** A cloud document of [accountId], opened when sealed; null when it cannot be read. Plain documents still count. */
+    private fun openCloudDoc(accountId: String, body: String): JSONObject? {
+        val doc = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        if (doc.optInt("enc") != 1) return doc
+        val plain = openCloudText(accountId, doc.optString("iv"), doc.optString("ct")) ?: return null
+        return runCatching { JSONObject(plain) }.getOrNull()
+    }
+
+    /**
+     * Posts this phone's sealed marker on a link (again every 12 h, as ntfy keeps it 12 h), and, until the other phone
+     * is known to open sealed documents, looks for its marker every 10 minutes.
+     */
+    private fun syncSealMarker(context: Context, accountId: String, accountKey: String, myDeviceId: String, notes: MutableList<String>) {
+        if (isRateLimitActive()) return
+        val url = cloudTopicUrl(accountKey + "_seal")
+        val sigKey = publishSigKey(KEY_LAST_PUBLISHED_SEAL_MARKER, accountKey, isPrimary = false)
+        if (isPublishNeeded(context, sigKey, myDeviceId)) {
+            val marker = sealForCloud(accountId, JSONObject().put("sealOk", 1).put("deviceId", myDeviceId).toString())
+            val r = cloudPost(url, marker)
+            if (r.ok) recordPublishedSignature(context, sigKey, myDeviceId) else if (r.code == 429) markRateLimited()
+        }
+        if (linkPeerOpensSealedDocs(context, accountId)) return
+        val now = System.currentTimeMillis()
+        if (now - (sealMarkerProbeAtMs[accountKey] ?: 0L) < ALT_TOPIC_PROBE_INTERVAL_MS) return
+        sealMarkerProbeAtMs[accountKey] = now
+        val r = cloudGet(url)
+        if (r.code == 429) markRateLimited()
+        val peerSeals = r.bodies.any { body ->
+            val marker = openCloudDoc(accountId, body)
+            marker?.optInt("sealOk") == 1 && marker.optString("deviceId").let { it.isNotBlank() && it != myDeviceId }
+        }
+        if (peerSeals) {
+            val prefs = getPrefs(context)
+            val sealed = prefs.getStringSet(KEY_CLOUD_SEALED_LINKS, emptySet()).orEmpty() + accountId
+            prefs.edit().putStringSet(KEY_CLOUD_SEALED_LINKS, sealed).apply()
+            notes += "the other phone opens sealed documents: sealing from now on"
+        }
+    }
+
     /**
      * Cloud sync v2.
      * - "<accountKey>"               : tiny shared roster (device list only, no calls).
@@ -1453,13 +1502,16 @@ object AccountDeviceHistoryManager {
         val role = linkRole(context, accountId)
         val problems = mutableListOf<String>()
         val notes = mutableListOf<String>()
+        val isLink = accountId.startsWith(LINK_ACCOUNT_PREFIX)
+        if (isLink) syncSealMarker(context, accountId, accountKey, myDeviceId, notes)
+        val seal = linkPeerOpensSealedDocs(context, accountId)
 
         // 1) Roster
         val rosterUrl = cloudTopicUrl(accountKey)
         val rosterGet = cloudGet(rosterUrl)
         var remoteRoster: JSONObject? = null
         if (rosterGet.ok && rosterGet.body.orEmpty().startsWith("{")) {
-            remoteRoster = runCatching { JSONObject(rosterGet.body!!) }.getOrNull()
+            remoteRoster = openCloudDoc(accountId, rosterGet.body!!)
         } else if (rosterGet.code != 404) {
             problems += describeCloud("GET roster", rosterGet)
             if (rosterGet.code == 429) markRateLimited()
@@ -1473,7 +1525,7 @@ object AccountDeviceHistoryManager {
 
         // The source's roster names only itself: a receiver's entry in a roster it read would list the receiver as a peer.
         val rosterJson = buildRosterJson(context, if (role == LinkRole.SOURCE) null else remoteRoster, accountId)
-        val rosterSig = computeRosterSignature(rosterJson)
+        val rosterSig = computeRosterSignature(rosterJson) + if (seal) "|sealed" else ""
         val rosterSigKey = publishSigKey(KEY_LAST_PUBLISHED_ROSTER_SIG, accountKey, isPrimary)
         val shouldPostRoster = hasReader && mayPostRoster(role) && isPublishNeeded(context, rosterSigKey, rosterSig)
 
@@ -1481,7 +1533,7 @@ object AccountDeviceHistoryManager {
             if (isRateLimitActive()) {
                 notes += "roster upload deferred (HTTP 429 backoff)"
             } else {
-                val rosterPost = cloudPost(rosterUrl, rosterJson.toString())
+                val rosterPost = cloudPost(rosterUrl, if (seal) sealForCloud(accountId, rosterJson.toString()) else rosterJson.toString())
                 if (rosterPost.ok) {
                     recordPublishedSignature(context, rosterSigKey, rosterSig)
                     notes += "roster updated"
@@ -1496,11 +1548,11 @@ object AccountDeviceHistoryManager {
 
         // 2) My own calls
         val ownCalls = queryLocalDeviceCallLog(context, maxCount = CLOUD_MAX_OWN_CALLS)
-        val ownCallsSig = computeOwnCallsSignature(ownCalls)
+        val ownCallsSig = computeOwnCallsSignature(ownCalls) + if (seal) "|sealed" else ""
         val callsSigKey = publishSigKey(KEY_LAST_PUBLISHED_CALLS_SIG, accountKey, isPrimary)
         val shouldPostCalls = hasReader && mayPublishOwnCalls(role) && isPublishNeeded(context, callsSigKey, ownCallsSig)
 
-        val ownBody = buildOwnCallsJson(context, ownCalls, accountId)
+        val ownBody = buildOwnCallsJson(context, ownCalls, accountId, seal)
         if (shouldPostCalls) {
             if (isRateLimitActive()) {
                 notes += "calls upload deferred (HTTP 429 backoff)"
@@ -1573,7 +1625,7 @@ object AccountDeviceHistoryManager {
                 val r = cloudGet(cloudTopicUrl(cloudDeviceKey(accountKey, devKey)))
                 if (r.ok && r.body.orEmpty().startsWith("{")) {
                     runCatching {
-                        val doc = JSONObject(r.body!!)
+                        val doc = openCloudDoc(accountId, r.body!!) ?: error("sealed document could not be opened")
                         updatePeerTailscaleIp(context, peer.deviceId, doc.optString("tailscaleIp"))
                         val arr = doc.optJSONArray("calls")
                         if (arr != null) {
@@ -1609,7 +1661,8 @@ object AccountDeviceHistoryManager {
     private fun buildOwnCallsJson(
         context: Context,
         ownList: List<SyncedCallRecord>? = null,
-        accountId: String = getAccountId(context)
+        accountId: String = getAccountId(context),
+        seal: Boolean = false
     ): String {
         val own = ownList ?: queryLocalDeviceCallLog(context, maxCount = CLOUD_MAX_OWN_CALLS)
         val myDeviceId = getCurrentDeviceId(context)
@@ -1632,7 +1685,7 @@ object AccountDeviceHistoryManager {
                 put("updatedAt", System.currentTimeMillis())
                 getOwnTailscaleIp().takeIf { it.isNotBlank() }?.let { put("tailscaleIp", it) }
                 put("calls", arr)
-            }.toString()
+            }.toString().let { if (seal) sealForCloud(accountId, it) else it }
         }
         var count = own.size
         var body = build(count)
