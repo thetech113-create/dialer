@@ -587,10 +587,8 @@ class MyInCallService : InCallService() {
             }
 
             /**
-             * Keeps the CallActivity task visible in Recents and WidgetCallActivity's transient task hidden.
-             * ColorOS Athena skips its swipe kill only while another task of the package is in Recents
-             * (see CallBubbleOverlay.canShow), so the call card must stay a normal card.
-             * MainActivity is never modified so its standard launcher task remains untouched.
+             * Keeps WidgetCallActivity's transient task hidden from Recents. Once no call is left the phone app's one
+             * Recents card is the main screen's again (see showPhoneRecentsCard).
              */
             private fun syncCallTasksInRecents() {
                 runCatching {
@@ -599,11 +597,9 @@ class MyInCallService : InCallService() {
                         val baseClass = runCatching {
                             task.taskInfo.baseIntent.component?.className.orEmpty()
                         }.getOrDefault("")
-                        when (baseClass) {
-                            CallActivity::class.java.name -> task.setExcludeFromRecents(false)
-                            WidgetCallActivity::class.java.name -> task.setExcludeFromRecents(true)
-                        }
+                        if (baseClass == WidgetCallActivity::class.java.name) task.setExcludeFromRecents(true)
                     }
+                    if (getLiveCalls().isEmpty()) showPhoneRecentsCard(this, PhoneScreen.MAIN)
                     Log.w(
                         P2P_FORENSIC_TAG,
                         "app_tasks_sync_recents callTasksOnly=true taskCount=${am.appTasks.size}"

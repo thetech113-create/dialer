@@ -1,0 +1,37 @@
+package com.caller
+
+import android.app.ActivityManager
+import android.content.Context
+import android.util.Log
+
+/** The phone app's two screens. During a call they share one Recents card: the one that was in front last. */
+internal enum class PhoneScreen { CALL, MAIN }
+
+/**
+ * Whether a task of ours must be hidden from Recents while [front] holds the card; null = not a phone-screen task
+ * (Messages, the widget), left alone. [baseClass] is the task's base class name, for the main screen also its launcher
+ * alias.
+ */
+internal fun hiddenFromRecents(baseClass: String, front: PhoneScreen): Boolean? = when (baseClass) {
+    "com.caller.CallActivity" -> front != PhoneScreen.CALL
+    "com.caller.MainActivity", "com.caller.PhoneLauncherAlias" -> front != PhoneScreen.MAIN
+    else -> null
+}
+
+/**
+ * Shows one Recents card for the phone app: [front]'s. Both tasks stay as they are, only their Recents flag changes, so
+ * nothing is closed or restarted. With one card the floating pill hides when Recents opens (CallBubbleOverlay), which
+ * is what keeps ColorOS from killing the app on a swipe.
+ */
+internal fun showPhoneRecentsCard(context: Context, front: PhoneScreen) {
+    runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        am.appTasks.forEach { task ->
+            runCatching {
+                val baseClass = task.taskInfo.baseIntent.component?.className.orEmpty()
+                hiddenFromRecents(baseClass, front)?.let { task.setExcludeFromRecents(it) }
+            }
+        }
+        Log.w(P2P_FORENSIC_TAG, "phone_recents_card front=$front taskCount=${am.appTasks.size}")
+    }
+}

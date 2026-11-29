@@ -1725,24 +1725,10 @@ class CallActivity : ComponentActivity() {
     }
 
     /**
-     * Keeps the call screen's own task visible in Recents. ColorOS Athena kills the package when its
-     * last Recents card is swiped while the floating call pill exists, and skips the kill only while
-     * another task of the package is in Recents (see CallBubbleOverlay.canShow). Only the CallActivity
-     * task is touched; MainActivity's task is never modified.
+     * The call screen is in front: the phone app's one Recents card is this one. Called only when this screen comes to
+     * the front; when the main screen does, it takes the card over (see showPhoneRecentsCard).
      */
-    private fun keepCallTaskInRecents() {
-        runCatching {
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return
-            am.appTasks.forEach { task ->
-                val baseClass = runCatching {
-                    task.taskInfo.baseIntent.component?.className.orEmpty()
-                }.getOrDefault("")
-                if (baseClass == CallActivity::class.java.name) {
-                    task.setExcludeFromRecents(false)
-                }
-            }
-        }
-    }
+    private fun keepCallTaskInRecents() = showPhoneRecentsCard(this, PhoneScreen.CALL)
 
     /**
      * Moves CallActivity to the background during an active call instead of calling
@@ -1752,7 +1738,6 @@ class CallActivity : ComponentActivity() {
     private fun backgroundCallUiDuringActiveCall(reason: String) {
         Log.w(CALL_UI_FORENSIC_TAG, "call_ui_background_active_call reason=$reason")
         CallBubbleOverlay.isCallActivityVisible = false
-        keepCallTaskInRecents()
         CallBubbleOverlay.showFromCallActivityExit(this)
         MyInCallService.getInstance()?.onActivityLeftDuringCall("CallActivity.$reason", ownSessionId)
         runCatching { moveTaskToBack(true) }
@@ -1769,6 +1754,7 @@ class CallActivity : ComponentActivity() {
             return
         }
         isFinishingCallUi = true
+        showPhoneRecentsCard(this, PhoneScreen.MAIN)
         MyInCallService.appWasOnScreenAtCallStart = false
         CallBubbleOverlay.isCallActivityVisible = false
         CallBubbleOverlay.hide(this)
@@ -1915,7 +1901,6 @@ class CallActivity : ComponentActivity() {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
         super.onCreate(savedInstanceState)
-        keepCallTaskInRecents()
         logCall("InCallActivity.onCreate hasActiveCall=${hasLiveCall()}")
         logCallActivityLifecycle("onCreate", "action=${intent?.action.orEmpty()}")
         if (isTerminalHint(intent) && !hasLiveCall()) {
@@ -2301,7 +2286,6 @@ class CallActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         CallBubbleOverlay.onCallScreenStarted(System.identityHashCode(this), ownSessionId)
-        keepCallTaskInRecents()
         logCall("InCallActivity.onStart hasActiveCall=${hasLiveCall()}")
         logCallActivityLifecycle("onStart")
     }
@@ -2309,7 +2293,7 @@ class CallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         stoppedSinceResume = false
-        keepCallTaskInRecents()
+        if (hasLiveCall()) keepCallTaskInRecents()
         CallBubbleOverlay.isCallActivityVisible = true
         CallBubbleOverlay.hide(this)
         logCall("InCallActivity.onResume hasActiveCall=${hasLiveCall()}")
@@ -2348,7 +2332,6 @@ class CallActivity : ComponentActivity() {
             // CallActivity and triggers task removal cleanup in the OS, causing OEM dialer handover.
             CallBubbleOverlay.isCallActivityVisible = false
             CallBubbleOverlay.onUserLeftToHome()
-            keepCallTaskInRecents()
             CallBubbleOverlay.showFromCallActivityExit(this)
             MyInCallService.getInstance()?.onActivityLeftDuringCall("CallActivity.onUserLeaveHint", ownSessionId)
         }
@@ -2366,7 +2349,6 @@ class CallActivity : ComponentActivity() {
         MyInCallService.getInstance()?.onCallScreenHidden("CallActivity.onStop", ownSessionId)
         super.onStop()
         if (!isFinishing && !isFinishingCallUi && !isEndCallRequested && hasLiveCall()) {
-            keepCallTaskInRecents()
             CallBubbleOverlay.showFromCallActivityExit(this)
             MyInCallService.getInstance()?.onActivityLeftDuringCall("CallActivity.onStop", ownSessionId)
         }

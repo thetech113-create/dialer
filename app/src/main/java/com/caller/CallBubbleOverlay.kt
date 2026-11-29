@@ -139,24 +139,24 @@ object CallBubbleOverlay {
      * overlay window like this pill, and skips the kill only while another task of the package is in
      * Recents. So the pill may exist only while at least two of our tasks are visible in Recents.
      */
-    fun hasSpareRecentsTask(context: Context): Boolean = runCatching {
+    fun hasSpareRecentsTask(context: Context): Boolean = runCatching { recentsCardCount(context) >= 2 }.getOrDefault(false)
+
+    /** Our tasks that have a card in Recents. */
+    private fun recentsCardCount(context: Context): Int {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        am.appTasks.count { task ->
+        return am.appTasks.count { task ->
             val flags = task.taskInfo.baseIntent?.flags ?: Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
             flags and Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS == 0
-        } >= 2
-    }.getOrDefault(false)
+        }
+    }
 
     /**
-     * True while a swipe in Recents could still hit our last card: no spare card exists but at least one
-     * of our tasks does. Once every task of ours is gone there is nothing left for ColorOS Athena to kill
-     * on a swipe, so the pill may be attached again right away, as it is on the Redmi/HyperOS.
+     * True while a swipe in Recents could still hit our last card: exactly one of our tasks has a card. Once no
+     * card of ours is left (a hidden task has none) there is nothing left for ColorOS Athena to kill on a swipe, so the pill may be attached again right away, as it is on the Redmi/HyperOS.
      * Fails closed: if the task list cannot be read, a last-card swipe is assumed possible.
      */
     fun lastCardSwipePossible(context: Context): Boolean = runCatching {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val hasOwnTasks = am.appTasks.isNotEmpty()
-        hasOwnTasks && !hasSpareRecentsTask(context)
+        recentsCardCount(context) == 1
     }.getOrDefault(true)
 
     fun canDrawOverlays(context: Context): Boolean =
