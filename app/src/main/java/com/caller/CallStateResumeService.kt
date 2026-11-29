@@ -64,7 +64,7 @@ class CallStateResumeService : Service() {
                 val telecomManager = ctx.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
                 
                 @Suppress("MissingPermission")
-                val isActuallyInCall = try { telecomManager.isInCall } catch (e: Exception) { false }
+                val isActuallyInCall = try { telecomManager.isInCall && MyInCallService.isBoundByTelecom() } catch (e: Exception) { false }
 
                 if (isActuallyInCall) {
                     UltraForensicLogger.forensic("CallStateResumeService", "VALID_RESUME", "Telecom confirms active call. Resuming state.")

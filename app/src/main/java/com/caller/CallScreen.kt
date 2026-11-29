@@ -264,6 +264,16 @@ internal fun isStaleCallScreenLaunch(
     return launchSession.isNotBlank() && (launchSession != currentSessionId || !phoneHasLiveCall)
 }
 
+/**
+ * A launch while another dialer holds the phone's call never opens this screen. The widget's dialling launch is let
+ * through: it comes right after placeCall, before Telecom binds this app (and is closed later if Telecom never does).
+ */
+internal fun isLaunchForAnotherDialersCall(stateHint: String?, phoneHasLiveCall: Boolean, boundByTelecom: Boolean): Boolean =
+    stateHint != "DIALING" && isCallHeldByAnotherDialer(phoneHasLiveCall, boundByTelecom)
+
+/** How long a dialling launch may wait for Telecom to bind this app before its screen is closed. */
+private const val OWN_CALL_WAIT_MS = 5000L
+
 private fun secondaryCallActionText(secondaryState: String?): String {
     return if (secondaryState == "RINGING") "Swap & answer" else "Swap"
 }
@@ -1680,7 +1690,7 @@ class CallActivity : ComponentActivity() {
         )
     }
 
-    private fun hasLiveCall(): Boolean = phoneHasLiveCall(this)
+    private fun hasLiveCall(): Boolean = appHasLiveCall(this)
 
     private fun isStaleLaunch(intent: Intent?): Boolean = isStaleCallScreenLaunch(
         stateHint = intent?.getStringExtra(CALL_UI_EXTRA_STATE_HINT),
@@ -1905,6 +1915,16 @@ class CallActivity : ComponentActivity() {
             finishCallUiAfterCall("onCreate_stale_incoming_no_live_call")
             return
         }
+        if (isLaunchForAnotherDialersCall(
+                intent?.getStringExtra(CALL_UI_EXTRA_STATE_HINT),
+                phoneHasLiveCall(this),
+                MyInCallService.isBoundByTelecom()
+            )
+        ) {
+            Log.w(CALL_UI_FORENSIC_TAG, "onCreate blocked: another dialer holds the call action=${intent?.action}")
+            finishCallUiAfterCall("onCreate_call_of_another_dialer")
+            return
+        }
         isFinishingCallUi = false
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
@@ -2091,6 +2111,12 @@ class CallActivity : ComponentActivity() {
                             finishAndRemoveTask()
                         }
                     }
+                }
+
+                LaunchedEffect(seededState) {
+                    if (!seededState.isInCall) return@LaunchedEffect
+                    delay(OWN_CALL_WAIT_MS)
+                    if (!MyInCallService.isBoundByTelecom()) finishCallUiAfterCall("call_never_reached_this_app")
                 }
 
                 DisposableEffect(Unit) {

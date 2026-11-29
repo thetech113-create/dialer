@@ -446,6 +446,14 @@ class MyInCallService : InCallService() {
                  */
                 @Volatile var lastCallAddedElapsedRealtime: Long = 0L
 
+                @Volatile private var boundByTelecom = false
+
+                /**
+                 * Whether Telecom is bound to this app's call service, i.e. the phone's call (if any) is this app's. A call
+                 * in the service proves it too: Android may reuse a cached binding without calling onBind again.
+                 */
+                fun isBoundByTelecom(): Boolean = boundByTelecom || instance?.hasActiveCall() == true
+
                 fun getInstance(): MyInCallService? = instance
                 fun peekLastCallUiSnapshot(): UnifiedCallState? = lastCallUiSnapshot
                 fun currentCallUiSessionId(): String = callUiSessionId
@@ -564,7 +572,9 @@ class MyInCallService : InCallService() {
                 }
             }
 
+            /** A Telecom call counts only while Telecom is bound to this service: otherwise the system dialer holds it. */
             private fun isTelecomFrameworkInCall(): Boolean {
+                if (!isBoundByTelecom()) return false
                 return runCatching {
                     (getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.isInCall == true
                 }.getOrDefault(false)
@@ -2365,6 +2375,11 @@ class MyInCallService : InCallService() {
                 )
             }
 
+            override fun onBind(intent: Intent?): android.os.IBinder? {
+                if (intent?.action == SERVICE_INTERFACE) boundByTelecom = true
+                return super.onBind(intent)
+            }
+
             override fun onUnbind(intent: Intent?): Boolean {
                 // onUnbind runs for every binding of this service: Telecom's and its own keep-alive binding. The action tells
                 // them apart, and the live-call count shows whether a call was still running.
@@ -2378,9 +2393,18 @@ class MyInCallService : InCallService() {
                 // Telecom is actually done - when there is no live call and nothing in the framework. A later
                 // call then starts from a fresh bind, which this OEM delivers correctly.
                 if (!isSelfKeepAlive) {
+                    boundByTelecom = false
                     bgHandler.post {
                         if (getLiveCalls().isEmpty() && !isTelecomFrameworkInCall()) {
                             Log.w(P2P_FORENSIC_TAG, "incall_service_final_teardown source=telecom_unbind")
+                            if (phoneHasLiveCall(this)) {
+                                // The system dialer has taken the call over: everything this app shows for it goes.
+                                Log.w(P2P_FORENSIC_TAG, "incall_service_taken_over action=remove_call_ui")
+                                stopIncomingRingtone("taken_over", resetCurrentCall = true)
+                                clearLeftoverCallNotifications(this, "taken_over")
+                                CallBubbleOverlay.hide(this)
+                                sendBroadcast(Intent("FINISH_CALL_ACTIVITY").apply { setPackage(packageName) })
+                            }
                             releaseSelfKeepAliveBinding()
                             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                             stopSelf()
@@ -3190,6 +3214,7 @@ class MyInCallService : InCallService() {
             @SuppressLint("FullScreenIntentPolicy")
             @Suppress("UseFullScreenIntent")
             override fun onCallAdded(call: Call) {
+                boundByTelecom = true
                 // A real call reached Telecom: record it so a dialed call that never starts can be told apart.
                 lastCallAddedElapsedRealtime = SystemClock.elapsedRealtime()
                 // A newly added Telecom call begins a new session and may use the bubble again.

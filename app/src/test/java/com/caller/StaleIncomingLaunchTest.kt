@@ -50,3 +50,30 @@ class StaleCallScreenLaunchTest {
         assertFalse(isStaleCallScreenLaunch("DIALING", phoneHasLiveCall = false, launchSessionId = null, currentSessionId = ""))
     }
 }
+
+class AnotherDialersCallTest {
+    @Test
+    fun launchWhileTheSystemDialerHoldsTheCallIsRefused() {
+        // 2026-11-29 18:26:32: updated during a call, the system dialer had it; POST_CALL (no hint) opened "Dialling".
+        assertTrue(isLaunchForAnotherDialersCall(stateHint = null, phoneHasLiveCall = true, boundByTelecom = false))
+        assertTrue(isLaunchForAnotherDialersCall("ACTIVE", phoneHasLiveCall = true, boundByTelecom = false))
+        assertTrue(isLaunchForAnotherDialersCall("RINGING", phoneHasLiveCall = true, boundByTelecom = false))
+    }
+
+    @Test
+    fun thisAppsOwnCallStillOpens() {
+        for (hint in listOf(null, "RINGING", "DIALING", "ACTIVE", "HOLDING")) {
+            assertFalse(isLaunchForAnotherDialersCall(hint, phoneHasLiveCall = true, boundByTelecom = true))
+        }
+    }
+
+    @Test
+    fun widgetDialBeforeTelecomBindsStillOpens() {
+        assertFalse(isLaunchForAnotherDialersCall("DIALING", phoneHasLiveCall = true, boundByTelecom = false))
+    }
+
+    @Test
+    fun noCallIsNobodysCall() {
+        assertFalse(isCallHeldByAnotherDialer(phoneHasLiveCall = false, boundByTelecom = false))
+    }
+}
