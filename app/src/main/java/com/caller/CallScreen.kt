@@ -271,6 +271,13 @@ internal fun isStaleCallScreenLaunch(
 internal fun isLaunchForAnotherDialersCall(stateHint: String?, phoneHasLiveCall: Boolean, boundByTelecom: Boolean): Boolean =
     stateHint != "DIALING" && isCallHeldByAnotherDialer(phoneHasLiveCall, boundByTelecom)
 
+/**
+ * Telecom opens this screen when a call has ended. If the user was not on it (the call was ended from the bubble, or the
+ * other side hung up while another app was in front), it must not pop up just to close again.
+ */
+internal fun isUnwantedPostCallPopUp(action: String?, screenWasHidden: Boolean): Boolean =
+    action == "android.telecom.action.POST_CALL" && screenWasHidden
+
 /** How long a dialling launch may wait for Telecom to bind this app before its screen is closed. */
 private const val OWN_CALL_WAIT_MS = 5000L
 
@@ -1677,6 +1684,8 @@ class CallActivity : ComponentActivity() {
     private val seededCallState = mutableStateOf(CallState())
     private var finishReceiver: BroadcastReceiver? = null
     private var isFinishingCallUi = false
+    /** Left by the user and not back yet; a launch that only brings it to the front is delivered while this is true. */
+    private var stoppedSinceResume = false
     @Volatile private var isEndCallRequested = false
     // The call session this screen shows (CallUiSession.kt). When a different session arrives, the call it showed is over.
     private var ownSessionId: String = ""
@@ -1867,6 +1876,11 @@ class CallActivity : ComponentActivity() {
             finishCallUiAfterCall("new_intent_terminal_or_no_live_call")
             return
         }
+        if (isUnwantedPostCallPopUp(intent?.action, screenWasHidden = stoppedSinceResume)) {
+            Log.w(CALL_UI_FORENSIC_TAG, "onNewIntent blocked: a call ended while this screen was hidden")
+            runCatching { moveTaskToBack(true) }
+            return
+        }
         isFinishingCallUi = false
         // A call of a NEW session reaches this instance (it is kept alive between calls): nothing of the old call is reused.
         val incomingSessionId = sessionIdOf(intent)
@@ -1923,6 +1937,14 @@ class CallActivity : ComponentActivity() {
         ) {
             Log.w(CALL_UI_FORENSIC_TAG, "onCreate blocked: another dialer holds the call action=${intent?.action}")
             finishCallUiAfterCall("onCreate_call_of_another_dialer")
+            return
+        }
+        if (isUnwantedPostCallPopUp(intent?.action, screenWasHidden = true)) {
+            Log.w(CALL_UI_FORENSIC_TAG, "onCreate blocked: a call ended while this screen was not open")
+            // Telecom may report the ended call for a moment longer: nothing is shown again for it in onDestroy.
+            isEndCallRequested = true
+            isFinishingCallUi = true
+            finishAndRemoveTask()
             return
         }
         isFinishingCallUi = false
@@ -2286,6 +2308,7 @@ class CallActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        stoppedSinceResume = false
         keepCallTaskInRecents()
         CallBubbleOverlay.isCallActivityVisible = true
         CallBubbleOverlay.hide(this)
@@ -2332,6 +2355,7 @@ class CallActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        stoppedSinceResume = true
         logCall("InCallActivity.onStop hasActiveCall=${hasLiveCall()}")
         logCallActivityLifecycle("onStop")
         CallBubbleOverlay.isCallActivityVisible = false

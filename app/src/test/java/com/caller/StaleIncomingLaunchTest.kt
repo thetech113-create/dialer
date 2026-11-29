@@ -77,3 +77,24 @@ class AnotherDialersCallTest {
         assertFalse(isCallHeldByAnotherDialer(phoneHasLiveCall = false, boundByTelecom = false))
     }
 }
+
+class PostCallPopUpTest {
+    private val postCall = "android.telecom.action.POST_CALL"
+
+    @Test
+    fun callEndedFromTheBubbleOpensNoScreen() {
+        // 2026-11-28 21:20:51 and 22:01:37: hanging up on the bubble opened the full call screen for a moment.
+        assertTrue(isUnwantedPostCallPopUp(postCall, screenWasHidden = true))
+    }
+
+    @Test
+    fun callEndedOnTheCallScreenIsLeftAlone() {
+        assertFalse(isUnwantedPostCallPopUp(postCall, screenWasHidden = false))
+    }
+
+    @Test
+    fun otherLaunchesAreLeftAlone() {
+        assertFalse(isUnwantedPostCallPopUp(CALL_UI_ACTION_WAKE, screenWasHidden = true))
+        assertFalse(isUnwantedPostCallPopUp(null, screenWasHidden = true))
+    }
+}
