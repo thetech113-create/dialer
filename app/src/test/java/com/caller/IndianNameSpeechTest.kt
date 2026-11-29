@@ -49,6 +49,16 @@ class IndianNameSpeechTest {
     }
 
     @Test
+    fun sBeforeAShSoundIsSh() {
+        // The user: "Seshu is not Seshu, it is Sheshu".
+        assertEquals("Sheshu", say("Seshu"))
+        assertEquals("Shashi", say("Sashi"))
+        // A real "s" stays.
+        assertEquals("Suresh", say("Suresh"))
+        assertEquals("Sushmaa", say("Sushma"))
+    }
+
+    @Test
     fun everyWordOfANameIsDone() {
         assertEquals("Humsaa Office", say("Hamsa Office"))
     }

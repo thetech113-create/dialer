@@ -4,7 +4,8 @@ package com.caller
  * The English (India) voice reads a name with English spelling rules: "Hamsa" comes out as "Hyamsa". Contacts stay
  * saved as they are; only the text handed to the voice is respelled so that it says Indian sounds:
  * - a short "a" before two consonants, then a vowel ("Ham-sa", "San-deep", "Am-ma") is said like the "u" in "hum";
- * - a final "a" after a consonant ("Hamsa", "Rekha") is long: "aa".
+ * - a final "a" after a consonant ("Hamsa", "Rekha") is long: "aa";
+ * - a first "s" before "e"/"a" and then "sh" is the same "sh" sound written "s" (Seshu, Sashi): "Sheshu".
  * Not touched: "aa"/"ai"/"au", an "a" before "r" (Karthik, Parvathi keep their long "aa"), clusters at the end of a word
  * (Anand, Bank), and any word with a digit or a non-Latin letter.
  */
@@ -43,6 +44,9 @@ private fun respellWord(word: String): String {
         out.append(c)
     }
     if (lower.last() == 'a' && isConsonant(lower[lower.length - 2])) out.append('a')
+    if (lower[0] == 's' && lower[1] != 'h' && (lower[1] == 'e' || lower[1] == 'a') && lower.startsWith("sh", 2)) {
+        out.insert(1, 'h')
+    }
     return out.toString().replaceFirstChar { it.uppercase() }
 }
 
