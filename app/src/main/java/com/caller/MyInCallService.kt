@@ -728,7 +728,9 @@ class MyInCallService : InCallService() {
                     }
                 }
                 // CallActivity clears the suppression itself before its direct pill attempt.
-                if (source == "MainActivity.onUserLeaveHint") CallBubbleOverlay.onUserLeftToHome()
+                if (source == "MainActivity.onUserLeaveHint" || source == "MainActivity.onBackPressed") {
+                    CallBubbleOverlay.onUserLeftToHome()
+                }
                 ensureServiceExplicitlyStarted(getLiveCalls().firstOrNull())
                 startNotificationRepost(forceRefresh = true)
                 showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
@@ -2424,6 +2426,10 @@ class MyInCallService : InCallService() {
                     "call_task_removed liveCalls=${liveCalls.size} hasActiveSession=$hasActiveSession terminationSuppressed=$bubbleSuppressedForTermination rootIntent=${rootIntent?.component}"
                 )
                 if (!hasActiveSession) return
+                // The phone app's one card stands for both its screens: swiped away, the hidden one goes with it.
+                if (hiddenFromRecents(rootIntent?.component?.className.orEmpty(), PhoneScreen.CALL) != null) {
+                    removePhoneTasks(this)
+                }
 
                 // Task was swiped from Recents: immediately clear activity-visible gate so the overlay
                 // pill can attach right away and anchor VISIBLE_APP_ADJ priority.
@@ -3193,7 +3199,9 @@ class MyInCallService : InCallService() {
                             state.isConference,
                             state.primaryState.ifBlank { "ACTIVE" }
                         )
-                        launchCallUI(
+                        // A call onCallAdded handled has had its screen opened: opening it again would pull the user back
+                        // to it (after every dial, even in the middle of the gesture that leaves it).
+                        if (!callDirectionTracker.containsKey(stableCallId(live))) launchCallUI(
                             reason = "reconcile:$source",
                             showDialpad = false,
                             rawNumber = state.primaryNumber,

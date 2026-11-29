@@ -1285,9 +1285,14 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // The phone app's one Recents card is the main screen's while it is the one in front.
+        if (hasFocus) showPhoneRecentsCard(this, PhoneScreen.MAIN)
+    }
+
     override fun onResume() {
         super.onResume()
-        showPhoneRecentsCard(this, PhoneScreen.MAIN)
         // A call notification left behind by an earlier call (app killed mid-call) goes as soon as the app is opened.
         clearLeftoverCallNotifications(this, "main_resume")
         isMainActivityVisible = true

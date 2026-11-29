@@ -35,3 +35,19 @@ internal fun showPhoneRecentsCard(context: Context, front: PhoneScreen) {
         Log.w(P2P_FORENSIC_TAG, "phone_recents_card front=$front taskCount=${am.appTasks.size}")
     }
 }
+
+/** Closes the phone app's screens that are left after its one Recents card was swiped away. The process lives on. */
+internal fun removePhoneTasks(context: Context) {
+    runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        am.appTasks.forEach { task ->
+            runCatching {
+                val baseClass = task.taskInfo.baseIntent.component?.className.orEmpty()
+                if (hiddenFromRecents(baseClass, PhoneScreen.CALL) != null) {
+                    Log.w(P2P_FORENSIC_TAG, "phone_recents_card action=remove_after_swipe base=$baseClass")
+                    task.finishAndRemoveTask()
+                }
+            }
+        }
+    }
+}

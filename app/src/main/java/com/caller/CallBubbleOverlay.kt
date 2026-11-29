@@ -35,15 +35,15 @@ object CallBubbleOverlay {
     private var activeFallbackStatus: String = "Dialing..."
     private var receiverRegistered = false
 
-    /** Set when Recents opens; cleared once the call screen is on screen again or a new call starts. */
+    /**
+     * Set when Recents opens; cleared only when the user is known to have left for Home or with Back, or a new call
+     * starts. The call screen coming up again does not clear it: it can resume in the middle of the swipe-up gesture
+     * (2026-11-29 19:11:55), and the pill was then put back while Recents was open, so the swipe killed the app.
+     */
     @Volatile private var recentsOpenedSinceCallUi = false
 
     @Volatile
     var isCallActivityVisible: Boolean = false
-        set(value) {
-            field = value
-            if (value) recentsOpenedSinceCallUi = false
-        }
 
     /**
      * CallActivity instances between onStart and onStop (visible, possibly paused - e.g. the notification shade is down),
@@ -139,24 +139,25 @@ object CallBubbleOverlay {
      * overlay window like this pill, and skips the kill only while another task of the package is in
      * Recents. So the pill may exist only while at least two of our tasks are visible in Recents.
      */
-    fun hasSpareRecentsTask(context: Context): Boolean = runCatching { recentsCardCount(context) >= 2 }.getOrDefault(false)
-
-    /** Our tasks that have a card in Recents. */
-    private fun recentsCardCount(context: Context): Int {
+    fun hasSpareRecentsTask(context: Context): Boolean = runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        return am.appTasks.count { task ->
+        am.appTasks.count { task ->
             val flags = task.taskInfo.baseIntent?.flags ?: Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
             flags and Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS == 0
-        }
-    }
+        } >= 2
+    }.getOrDefault(false)
 
     /**
-     * True while a swipe in Recents could still hit our last card: exactly one of our tasks has a card. Once no
-     * card of ours is left (a hidden task has none) there is nothing left for ColorOS Athena to kill on a swipe, so the pill may be attached again right away, as it is on the Redmi/HyperOS.
+     * True while a swipe in Recents could still hit our last card: no spare card exists but at least one
+     * of our tasks does (Android lists the front task even when it is hidden). Once every task of ours is gone there
+     * is nothing left for ColorOS Athena to kill on a swipe, so the pill may be attached again right away, as it is
+     * on the Redmi/HyperOS.
      * Fails closed: if the task list cannot be read, a last-card swipe is assumed possible.
      */
     fun lastCardSwipePossible(context: Context): Boolean = runCatching {
-        recentsCardCount(context) == 1
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val hasOwnTasks = am.appTasks.isNotEmpty()
+        hasOwnTasks && !hasSpareRecentsTask(context)
     }.getOrDefault(true)
 
     fun canDrawOverlays(context: Context): Boolean =

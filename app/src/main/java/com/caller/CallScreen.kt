@@ -1725,10 +1725,17 @@ class CallActivity : ComponentActivity() {
     }
 
     /**
-     * The call screen is in front: the phone app's one Recents card is this one. Called only when this screen comes to
-     * the front; when the main screen does, it takes the card over (see showPhoneRecentsCard).
+     * The phone app's one Recents card is this screen's while it is the one in front (its window has the focus; a
+     * resume alone also happens to the screen behind while Recents opens). See showPhoneRecentsCard.
      */
-    private fun keepCallTaskInRecents() = showPhoneRecentsCard(this, PhoneScreen.CALL)
+    private fun takeRecentsCardIfInFront() {
+        if (hasWindowFocus() && hasLiveCall()) showPhoneRecentsCard(this, PhoneScreen.CALL)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) takeRecentsCardIfInFront()
+    }
 
     /**
      * Moves CallActivity to the background during an active call instead of calling
@@ -1991,6 +1998,7 @@ class CallActivity : ComponentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (hasLiveCall() && !isFinishingCallUi && !isEndCallRequested) {
+                        CallBubbleOverlay.onUserLeftToHome()
                         backgroundCallUiDuringActiveCall("dispatcher_back")
                     } else {
                         finishCallUiAfterCall("dispatcher_back")
@@ -2293,7 +2301,7 @@ class CallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         stoppedSinceResume = false
-        if (hasLiveCall()) keepCallTaskInRecents()
+        takeRecentsCardIfInFront()
         CallBubbleOverlay.isCallActivityVisible = true
         CallBubbleOverlay.hide(this)
         logCall("InCallActivity.onResume hasActiveCall=${hasLiveCall()}")
@@ -2356,6 +2364,7 @@ class CallActivity : ComponentActivity() {
 
     override fun onBackPressed() {
         if (hasLiveCall() && !isFinishingCallUi && !isEndCallRequested) {
+            CallBubbleOverlay.onUserLeftToHome()
             backgroundCallUiDuringActiveCall("back_press")
         } else {
             finishCallUiAfterCall("back_press")
