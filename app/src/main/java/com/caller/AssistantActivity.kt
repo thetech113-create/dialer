@@ -116,15 +116,8 @@ class AssistantActivity : ComponentActivity() {
         super.onPause()
     }
 
-    override fun onStart() {
-        super.onStart()
-        isOpen = true
-        WakeWordService.startIfOn(this)
-    }
-
     override fun onStop() {
         super.onStop()
-        isOpen = false
         if (!askingPermission && !isChangingConfigurations) finish()
     }
 
@@ -175,13 +168,7 @@ class AssistantActivity : ComponentActivity() {
         ui = AssistantUi.Listening()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(listener)
-            startListening(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, SPEECH_LANGUAGE)
-                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            )
+            startListening(speechIntent())
         }
     }
 
@@ -192,13 +179,13 @@ class AssistantActivity : ComponentActivity() {
 
     private val listener = object : RecognitionListener {
         override fun onPartialResults(partialResults: Bundle?) {
-            val words = heard(partialResults).firstOrNull().orEmpty()
+            val words = recognizedWords(partialResults).firstOrNull().orEmpty()
             (ui as? AssistantUi.Listening)?.let { if (words.isNotBlank()) ui = it.copy(heard = words) }
         }
 
         override fun onResults(results: Bundle?) {
             stopListening()
-            understand(heard(results))
+            understand(recognizedWords(results))
         }
 
         override fun onError(error: Int) {
@@ -212,9 +199,6 @@ class AssistantActivity : ComponentActivity() {
                 }
             )
         }
-
-        private fun heard(bundle: Bundle?): List<String> =
-            bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
 
         override fun onReadyForSpeech(params: Bundle?) = Unit
         override fun onBeginningOfSpeech() = Unit
@@ -415,14 +399,19 @@ class AssistantActivity : ComponentActivity() {
             actions = actions
         )
     }
-
-    companion object {
-        /** On screen: "Hey Phone" leaves the microphone to it. */
-        @Volatile
-        internal var isOpen = false
-            private set
-    }
 }
+
+/** How the phone's speech recognizer is asked to listen. */
+internal fun speechIntent(): Intent =
+    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, SPEECH_LANGUAGE)
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+
+/** The recognizer's guesses, best first. */
+internal fun recognizedWords(bundle: Bundle?): List<String> =
+    bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
 
 private const val PHOTO_PIXELS = 320
 

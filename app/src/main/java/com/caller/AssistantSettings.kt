@@ -5,7 +5,6 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,35 +58,19 @@ internal fun openAssistantSettings(context: Context) {
 
 /** The "Hey Phone" switch. Off until the user turns it on. */
 @Composable
-internal fun HeyPhoneRow(isOn: Boolean, hasOverlay: Boolean, onChange: (Boolean) -> Unit) {
+internal fun HeyPhoneRow(isOn: Boolean, onChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     fun set(on: Boolean) {
-        WakeWordSetting.set(context, on)
+        HeyPhoneSetting.set(context, on)
         onChange(on)
-        if (!on) {
-            WakeWordService.stop(context)
-            return
-        }
-        WakeWordService.startIfOn(context)
-        // Opening the assistant over another app needs the overlay permission.
-        if (!hasOverlay) runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
     }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) set(true) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Hey Phone", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (!isOn && WakeWordSetting.hasFailed(context)) {
-                    "Switched off: it does not work on this phone."
-                } else {
-                    "Say \"Hey Phone\" to open the assistant. Listens only while the screen is on and unlocked; the sound " +
-                        "stays on this phone. Uses some battery and shows the microphone dot."
-                },
+                "Say \"Hey Phone\" while this app is open to open the assistant. It uses the phone's speech recognizer: what " +
+                    "you say while the app is open may be sent online. The phone may beep. Not during calls or music.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -95,7 +78,7 @@ internal fun HeyPhoneRow(isOn: Boolean, hasOverlay: Boolean, onChange: (Boolean)
         Switch(
             checked = isOn,
             onCheckedChange = { on ->
-                if (on && !WakeWordService.isMicrophoneAllowed(context)) {
+                if (on && !HeyPhone.isMicrophoneAllowed(context)) {
                     askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
                     set(on)

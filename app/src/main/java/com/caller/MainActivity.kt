@@ -922,6 +922,7 @@ internal fun isTelecomInCallAttributableToDial(telecomInCall: Boolean, callsLive
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Suppress("HandlerLeak")
 class MainActivity : ComponentActivity() {
+    internal val heyPhone = HeyPhone(this)
     companion object {
         // Newest call time Recents has already shown. Lives for the whole app process, so reloads, tab switches
         // and the screen being recreated after a call don't count as "a new call" (scroll-to-top only then).
@@ -1306,8 +1307,6 @@ class MainActivity : ComponentActivity() {
         // Android does not restart the PC link after a force stop or an update. If the user left it on, bring it back
         // whenever the app comes to the front, so the PC Link switch matches what the user chose.
         if (LinkPrefs(this).autoStart && !LinkState.running) LinkService.start(this)
-        // The same for "Hey Phone": Android gives a service the microphone only when it starts while the app is on screen.
-        WakeWordService.startIfOn(this)
 
         // Every time the app comes to the front (not only first start): right after Clear data Android can
         // refuse the system block list for a moment, so a later resume must still restore the blocks.
@@ -1367,6 +1366,7 @@ class MainActivity : ComponentActivity() {
         UltraForensicLogger.init(this)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
+        lifecycle.addObserver(heyPhone)
         // The app may have been killed during a call that silenced the phone's sounds: put them back (BluetoothCallSilence.kt).
         restoreLeftOverCallSilence(this)
         CallScreenShown.add(callScreenDrawnListener)
@@ -8831,8 +8831,7 @@ fun SettingsScreen(
     var isDefaultSmsState by remember { mutableStateOf(isDefaultSmsAppGranted(context)) }
     var isAssistantState by remember { mutableStateOf(isAssistantRoleHeld(context)) }
     var showAssistantNames by remember { mutableStateOf(false) }
-    var isHeyPhoneState by remember { mutableStateOf(WakeWordSetting.isOn(context)) }
-    var isHeyPhoneTaught by remember { mutableStateOf(WakeWordSetting.taught(context).isNotEmpty()) }
+    var isHeyPhoneState by remember { mutableStateOf(HeyPhoneSetting.isOn(context)) }
     var isCallScreeningState by remember { mutableStateOf(if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false) }
     var hasOverlayState by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true) }
     var isUsageState by remember { mutableStateOf(isUsageAccessGranted(context)) }
@@ -8843,8 +8842,6 @@ fun SettingsScreen(
         isDefaultDialerState = telecomManager?.defaultDialerPackage == context.packageName
         isDefaultSmsState = isDefaultSmsAppGranted(context)
         isAssistantState = isAssistantRoleHeld(context)
-        isHeyPhoneState = WakeWordSetting.isOn(context)
-        isHeyPhoneTaught = WakeWordSetting.taught(context).isNotEmpty()
         isCallScreeningState = if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false
         hasOverlayState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
         isUsageState = isUsageAccessGranted(context)
@@ -8961,14 +8958,12 @@ fun SettingsScreen(
 
                 Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                HeyPhoneRow(isOn = isHeyPhoneState, hasOverlay = hasOverlayState, onChange = { isHeyPhoneState = it })
-
-                SettingItemRow(
-                    title = "Teach Hey Phone",
-                    subtitle = "Say it 4 times so that it knows how you say it",
-                    badgeText = if (isHeyPhoneTaught) "Taught" else "Teach",
-                    badgeColor = if (isHeyPhoneTaught) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                    onClick = { context.startActivity(Intent(context, WakeWordTeachActivity::class.java)) }
+                HeyPhoneRow(
+                    isOn = isHeyPhoneState,
+                    onChange = {
+                        isHeyPhoneState = it
+                        (activity as? MainActivity)?.heyPhone?.restart()
+                    }
                 )
             }
         }

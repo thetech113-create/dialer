@@ -286,12 +286,6 @@
         </activity>
 
         <activity
-            android:name=".WakeWordTeachActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:theme="@style/Theme.Caller.CallScreen" />
-
-        <activity
             android:name=".WidgetCallActivity"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -477,12 +471,6 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
-
-        <!-- "Hey Phone", only while the user has it switched on. -->
-        <service
-            android:name=".WakeWordService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".NotifListener"

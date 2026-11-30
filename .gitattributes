@@ -1,2 +1,0 @@
-# The engine reads these byte for byte: no line-ending changes on checkout.
-app/src/main/assets/wakeword/* -text

@@ -15,8 +15,8 @@ android {
         applicationId = "com.caller"
         minSdk = 26
         targetSdk = 35
-        versionCode = 276
-        versionName = "8.10.138"
+        versionCode = 277
+        versionName = "8.10.139"
     }
 
     // Release signing key. Play Protect treats a sensitive app (SMS / call log / contacts /
@@ -118,12 +118,6 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
-        jniLibs {
-            // Compressed in the APK: the keyword engine is 27 MB unpacked per processor type.
-            useLegacyPackaging = true
-            // Phones are ARM; the app uses only the engine's Java interface.
-            excludes += setOf("lib/x86/**", "lib/x86_64/**", "**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
-        }
     }
 }
 
@@ -143,8 +137,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     // Where an unsaved number is from ("Bangalore, Karnataka", "India", "United States"), offline, like Google Phone.
     implementation("com.googlecode.libphonenumber:geocoder:3.44")
-    // "Hey Phone": finds a spoken keyword, offline (model in assets/wakeword).
-    implementation("k2-fsa:sherpa-onnx:2.0.3@aar")
 
     // AndroidX SplashScreen library for WhatsApp-style animation
     implementation("androidx.core:core-splashscreen:1.0.1")
