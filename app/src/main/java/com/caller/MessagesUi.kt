@@ -467,7 +467,7 @@ private fun MessagesThreadsPage(
 }
 
 @Composable
-internal fun ContactPickerPage(
+private fun ContactPickerPage(
     contacts: List<Contact>,
     hasContactAccess: Boolean,
     isContactsLoading: Boolean,
@@ -480,8 +480,7 @@ internal fun ContactPickerPage(
     onSearchChange: (String) -> Unit,
     onBack: () -> Unit,
     onRequestContactsPermission: () -> Unit,
-    onSelectContact: (Contact) -> Unit,
-    title: String = "Choose Contact"
+    onSelectContact: (Contact) -> Unit
 ) {
     val filteredContacts = remember(contacts, searchQuery) {
         if (searchQuery.isBlank()) {
@@ -500,7 +499,7 @@ internal fun ContactPickerPage(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, color = titleColor, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                Text(text = "Choose Contact", color = titleColor, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
             }
         }
 

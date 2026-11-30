@@ -126,4 +126,22 @@ class AssistantCommandsTest {
         assertEquals("ಅಪ್ಪ", assistantNameKey("  ಅಪ್ಪ. "))
         assertTrue(assistantNameKey("ಅಪ್ಪ") != assistantNameKey("ಅಮ್ಮ"))
     }
+
+    @Test
+    fun everySuggestedCommandIsUnderstood() {
+        for (taught in listOf(emptyList(), listOf("appa"), listOf("amma", "appa", "thatha"))) {
+            for (suggestion in assistantSuggestions(taught)) {
+                assertTrue(suggestion, understandAssistant(listOf(suggestion), names, people) != null)
+            }
+        }
+        assertEquals(listOf("Call Amma", "Call Appa", "Message Amma", "Redial", "Call back"), assistantSuggestions(listOf("amma", "appa", "thatha")))
+    }
+
+    @Test
+    fun peopleAreFoundByNameOrNumber() {
+        assertEquals(listOf(hamsa), filterPeople(people, " HAM "))
+        assertEquals(listOf(ravi2), filterPeople(people, "90000 00005"))
+        assertEquals(people, filterPeople(people, ""))
+        assertEquals(emptyList<AssistantPerson>(), filterPeople(people, "zzz"))
+    }
 }

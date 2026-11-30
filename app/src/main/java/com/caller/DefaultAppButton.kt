@@ -66,9 +66,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // Logo palette (see drawable/ic_launcher_phone_foreground.xml)
-private val DialerBlue = Color(0xFF85C4FC)
-private val DialerTeal = Color(0xFF28B9B8)
-private val DialerInk = Color(0xFF141E28)
+internal val DialerBlue = Color(0xFF85C4FC)
+internal val DialerTeal = Color(0xFF28B9B8)
+internal val DialerInk = Color(0xFF141E28)
 
 private val TrackHeight = 68.dp
 private val KnobSize = 52.dp

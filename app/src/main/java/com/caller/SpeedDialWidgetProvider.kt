@@ -65,7 +65,7 @@ class SpeedDialWidgetProvider : AppWidgetProvider() {
 
         // --- HELPER FUNCTIONS TO DRAW THE COLORED CIRCLE ---
 
-        private fun getAvatarColor(name: String): Int {
+        internal fun getAvatarColor(name: String): Int {
             val colors = listOf(
                 0xFF1ABC9C, 0xFF2ECC71, 0xFF3498DB,
                 0xFF9B59B6, 0xFF34495E, 0xFF16A085,

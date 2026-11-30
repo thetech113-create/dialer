@@ -2,74 +2,51 @@ package com.caller
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.caller.ui.theme.CallerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val ASSISTANT_TAG = "AssistantActivity"
-private const val COUNTDOWN_SECONDS = 3
 private const val SPEECH_LANGUAGE = "en-IN"
-private const val HELP_TEXT = "I can call and message. Say \"call Appa\" or \"message Amma I am coming\"."
 
-/** What the assistant is showing. */
-private sealed interface AssistantUi {
-    data class Listening(val partial: String) : AssistantUi
-    data class Say(val text: String) : AssistantUi
-    data class Choose(val request: AssistantRequest, val match: AssistantMatch.Several) : AssistantUi
-    data class WhoIs(val request: AssistantRequest) : AssistantUi
-    data class Countdown(val request: AssistantRequest, val person: AssistantPerson) : AssistantUi
-}
+/** The recognizer's loudness in dB, from quiet to loud speech. */
+private const val QUIET_DB = -2f
+private const val LOUD_DB = 10f
 
 /**
  * The phone's digital assistant, when the user picks this app in Settings > Default apps > Digital assistant app: it
@@ -77,8 +54,10 @@ private sealed interface AssistantUi {
  * only what the user says or taps here does anything.
  */
 class AssistantActivity : ComponentActivity() {
-    private var ui by mutableStateOf<AssistantUi>(AssistantUi.Say(""))
+    private var ui by mutableStateOf<AssistantUi>(AssistantUi.Notice(AssistantNotice.NO_MICROPHONE))
+    private var closing by mutableStateOf(false)
     private var contacts by mutableStateOf<List<Contact>>(emptyList())
+    private val voiceLevel = mutableFloatStateOf(0f)
     private var loadingContacts: Job? = null
     private var recognizer: SpeechRecognizer? = null
     private var askingPermission = false
@@ -96,21 +75,26 @@ class AssistantActivity : ComponentActivity() {
             finish()
             return
         }
-        setContent { CallerTheme { AssistantScreen() } }
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        setContent { CallerTheme { Screen() } }
         begin()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!askingPermission) begin()
+        if (!askingPermission) {
+            closing = false
+            begin()
+        }
     }
 
     override fun onPause() {
         // Something else came to the front (an incoming call, the lock screen): never dial from behind it.
         stopListening()
         if (!isFinishing) when (ui) {
-            is AssistantUi.Countdown -> ui = AssistantUi.Say("Call cancelled.")
-            is AssistantUi.Listening -> ui = AssistantUi.Say("Stopped listening.")
+            is AssistantUi.Countdown -> notice(AssistantNotice.CANCELLED)
+            is AssistantUi.Listening -> notice(AssistantNotice.PAUSED)
             else -> Unit
         }
         super.onPause()
@@ -129,6 +113,10 @@ class AssistantActivity : ComponentActivity() {
     private fun isGranted(permission: String) =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
+    private fun notice(kind: AssistantNotice, heard: String = "") {
+        ui = AssistantUi.Notice(kind, heard)
+    }
+
     private fun begin() {
         val missing = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS).filterNot(::isGranted)
         if (missing.isEmpty()) {
@@ -141,7 +129,7 @@ class AssistantActivity : ComponentActivity() {
 
     private fun start() {
         if (!isGranted(Manifest.permission.RECORD_AUDIO)) {
-            ui = AssistantUi.Say("Allow the microphone so I can hear you.")
+            notice(AssistantNotice.NO_MICROPHONE)
             return
         }
         if (isGranted(Manifest.permission.READ_CONTACTS)) {
@@ -157,10 +145,11 @@ class AssistantActivity : ComponentActivity() {
     private fun listen() {
         stopListening()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            ui = AssistantUi.Say("This phone has no speech recognition.")
+            notice(AssistantNotice.NO_SPEECH_SERVICE)
             return
         }
-        ui = AssistantUi.Listening("")
+        voiceLevel.floatValue = 0f
+        ui = AssistantUi.Listening()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(listener)
             startListening(
@@ -180,23 +169,23 @@ class AssistantActivity : ComponentActivity() {
 
     private val listener = object : RecognitionListener {
         override fun onPartialResults(partialResults: Bundle?) {
-            if (ui is AssistantUi.Listening) ui = AssistantUi.Listening(heard(partialResults).firstOrNull().orEmpty())
+            val words = heard(partialResults).firstOrNull().orEmpty()
+            (ui as? AssistantUi.Listening)?.let { if (words.isNotBlank()) ui = it.copy(heard = words) }
         }
 
         override fun onResults(results: Bundle?) {
             stopListening()
-            val heard = heard(results)
-            lifecycleScope.launch { onHeard(heard) }
+            understand(heard(results))
         }
 
         override fun onError(error: Int) {
             stopListening()
             Log.w(ASSISTANT_TAG, "speech_error code=$error")
-            ui = AssistantUi.Say(
+            notice(
                 when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I did not hear that."
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition needs the internet."
-                    else -> "Speech recognition failed (code $error)."
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> AssistantNotice.NOT_HEARD
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> AssistantNotice.OFFLINE
+                    else -> AssistantNotice.FAILED
                 }
             )
         }
@@ -206,10 +195,22 @@ class AssistantActivity : ComponentActivity() {
 
         override fun onReadyForSpeech(params: Bundle?) = Unit
         override fun onBeginningOfSpeech() = Unit
-        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onRmsChanged(rmsdB: Float) {
+            voiceLevel.floatValue = ((rmsdB - QUIET_DB) / (LOUD_DB - QUIET_DB)).coerceIn(0f, 1f)
+        }
+
         override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() = Unit
+        override fun onEndOfSpeech() {
+            (ui as? AssistantUi.Listening)?.let { ui = it.copy(done = true) }
+        }
+
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
+    }
+
+    private fun understand(heard: List<String>) {
+        val words = heard.firstOrNull().orEmpty()
+        if (words.isNotBlank()) ui = AssistantUi.Listening(words, done = true)
+        lifecycleScope.launch { onHeard(heard) }
     }
 
     private suspend fun onHeard(heard: List<String>) {
@@ -218,11 +219,11 @@ class AssistantActivity : ComponentActivity() {
         val request = understandAssistant(heard, names.all(), people)
         Log.w(ASSISTANT_TAG, "command action=${request?.action} match=${request?.match?.javaClass?.simpleName}")
         when (request?.action) {
-            null -> ui = AssistantUi.Say(HELP_TEXT)
-            AssistantAction.REDIAL -> callFromLog(request, "You have not called anyone yet.") {
+            null -> notice(AssistantNotice.NOT_UNDERSTOOD, heard.firstOrNull().orEmpty())
+            AssistantAction.REDIAL -> callFromLog(request, AssistantNotice.NO_CALLS) {
                 CallLog.Calls.getLastOutgoingCall(this)?.let { AssistantPerson(nameOf(it), it) }
             }
-            AssistantAction.CALL_BACK -> callFromLog(request, "You have no missed calls.") { lastMissedCaller() }
+            AssistantAction.CALL_BACK -> callFromLog(request, AssistantNotice.NO_MISSED_CALLS) { lastMissedCaller() }
             AssistantAction.CALL, AssistantAction.MESSAGE -> when (val match = request.match) {
                 is AssistantMatch.One -> proceed(request, match.person)
                 is AssistantMatch.Several -> ui = AssistantUi.Choose(request, match)
@@ -231,10 +232,10 @@ class AssistantActivity : ComponentActivity() {
         }
     }
 
-    private fun callFromLog(request: AssistantRequest, nobody: String, read: () -> AssistantPerson?) {
+    private fun callFromLog(request: AssistantRequest, nobody: AssistantNotice, read: () -> AssistantPerson?) {
         lifecycleScope.launch {
             val person = withContext(Dispatchers.IO) { runCatching(read).getOrNull() }
-            if (person == null || !isSafePhoneNumber(person.number)) ui = AssistantUi.Say(nobody) else proceed(request, person)
+            if (person == null || !isSafePhoneNumber(person.number)) notice(nobody) else proceed(request, person)
         }
     }
 
@@ -255,22 +256,41 @@ class AssistantActivity : ComponentActivity() {
 
     private fun inFront() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
-    private fun proceed(request: AssistantRequest, person: AssistantPerson) {
+    private fun proceed(request: AssistantRequest, person: AssistantPerson, remembered: Boolean = false) {
         if (!inFront()) return
-        if (request.action == AssistantAction.MESSAGE) openMessage(person, request.text) else ui = AssistantUi.Countdown(request, person)
+        if (request.action == AssistantAction.MESSAGE) {
+            openMessage(person, request.text)
+        } else {
+            ui = AssistantUi.Countdown(request, person, remembered)
+        }
     }
 
-    private fun choose(request: AssistantRequest, person: AssistantPerson, remember: Boolean) {
+    private fun pick(person: AssistantPerson) {
+        val shown = ui
+        val (request, remember) = when (shown) {
+            is AssistantUi.Choose -> shown.request to shown.match.remember
+            is AssistantUi.WhoIs -> shown.request to true
+            else -> return
+        }
         if (remember) names.remember(request.who, person)
-        proceed(request, person)
+        proceed(request, person, remember)
+    }
+
+    private fun someoneElse() {
+        when (val shown = ui) {
+            is AssistantUi.Choose -> ui = AssistantUi.WhoIs(shown.request)
+            is AssistantUi.Countdown -> ui = AssistantUi.WhoIs(shown.request)
+            else -> Unit
+        }
     }
 
     /** Dials the way the speed-dial widget does: same dial guard, same SIM choice, same call screen. */
-    private fun call(person: AssistantPerson) {
-        // The countdown may still be running when the screen has already been left.
-        if (!inFront() || ui !is AssistantUi.Countdown) return
+    private fun call() {
+        // The countdown may still be running when the screen is closing or has already been left.
+        val shown = ui as? AssistantUi.Countdown ?: return
+        if (closing || !inFront()) return
         startActivity(
-            Intent(this, WidgetCallActivity::class.java).putExtra(Constants.EXTRA_WIDGET_PHONE_NUMBER, person.number)
+            Intent(this, WidgetCallActivity::class.java).putExtra(Constants.EXTRA_WIDGET_PHONE_NUMBER, shown.person.number)
         )
         finish()
     }
@@ -285,141 +305,82 @@ class AssistantActivity : ComponentActivity() {
         finish()
     }
 
-    @Composable
-    private fun AssistantScreen() {
+    private fun onMic() {
         val shown = ui
-        if (shown is AssistantUi.WhoIs) {
-            AssistantPersonPicker(
-                title = "Who is ${spokenLabel(shown.request.who)}?",
-                contacts = contacts,
-                hasContactAccess = isGranted(Manifest.permission.READ_CONTACTS),
-                onRequestContactsPermission = {
-                    askingPermission = true
-                    askPermissions.launch(arrayOf(Manifest.permission.READ_CONTACTS))
-                },
-                onBack = { finish() },
-                onPick = { choose(shown.request, it, remember = true) }
-            )
-            return
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { finish() },
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            ) {
-                Column(
-                    modifier = Modifier.navigationBarsPadding().padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    when (shown) {
-                        is AssistantUi.Listening -> Title(shown.partial.ifBlank { "Listening…" })
-                        is AssistantUi.Say -> {
-                            Title(shown.text)
-                            Button(onClick = { begin() }) { Text("Try again") }
-                        }
-                        is AssistantUi.Choose -> ChooseList(shown)
-                        is AssistantUi.Countdown -> Countdown(shown)
-                        is AssistantUi.WhoIs -> Unit
-                    }
-                }
+        if (shown is AssistantUi.Listening && recognizer != null) recognizer?.stopListening() else begin()
+    }
+
+    private fun onSuggestion(command: String) {
+        stopListening()
+        understand(listOf(command))
+    }
+
+    /** Android shows its permission question only until it is refused twice; after that only its settings page helps. */
+    private fun allowMicrophone() {
+        if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            begin()
+        } else {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }
         }
     }
 
-    @Composable
-    private fun Title(text: String) =
-        Text(text = text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-
-    @Composable
-    private fun ChooseList(shown: AssistantUi.Choose) {
-        Title(if (shown.request.action == AssistantAction.MESSAGE) "Message whom?" else "Call whom?")
-        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-            items(shown.match.people) { person ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { choose(shown.request, person, shown.match.remember) }
-                        .padding(vertical = 12.dp)
-                ) {
-                    Text(text = person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = formatSmsPhoneNumberForDisplay(person.number),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-        TextButton(onClick = { ui = AssistantUi.WhoIs(shown.request) }) { Text("Someone else") }
+    private fun allowContacts() {
+        askingPermission = true
+        askPermissions.launch(arrayOf(Manifest.permission.READ_CONTACTS))
     }
 
+    private val actions = AssistantActions(
+        onMic = ::onMic,
+        onAllowMicrophone = ::allowMicrophone,
+        onAllowContacts = ::allowContacts,
+        onSuggestion = ::onSuggestion,
+        onPick = ::pick,
+        onSomeoneElse = ::someoneElse,
+        onCall = ::call,
+        onClose = {
+            stopListening()
+            closing = true
+        },
+        onClosed = { finish() }
+    )
+
     @Composable
-    private fun Countdown(shown: AssistantUi.Countdown) {
-        var left by remember(shown) { mutableIntStateOf(COUNTDOWN_SECONDS) }
-        LaunchedEffect(shown) {
-            while (left > 0) {
-                delay(1_000)
-                left--
-            }
-            call(shown.person)
-        }
-        Title("Calling ${shown.person.name} in $left")
-        if (shown.person.name != shown.person.number) {
-            Text(
-                text = formatSmsPhoneNumberForDisplay(shown.person.number),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { finish() }) { Text("Cancel") }
-            if (shown.request.who.isNotBlank()) {
-                TextButton(onClick = { ui = AssistantUi.WhoIs(shown.request) }) { Text("Someone else") }
-            }
-        }
+    private fun Screen() {
+        BackHandler(onBack = actions.onClose)
+        val photos = remember(contacts) { contacts.associate { it.phoneNumber to it.photoUri } }
+        AssistantScreen(
+            ui = ui,
+            closing = closing,
+            level = { voiceLevel.floatValue },
+            suggestions = remember { assistantSuggestions(names.all().keys) },
+            people = remember(contacts) { contacts.map { AssistantPerson(it.name, it.phoneNumber) } },
+            hasContactAccess = isGranted(Manifest.permission.READ_CONTACTS),
+            photo = { rememberContactPhoto(photos[it.number]) },
+            actions = actions
+        )
     }
 }
 
-/** A spoken name as shown on screen: "appa" is shown as "Appa". */
-internal fun spokenLabel(spoken: String): String = spoken.replaceFirstChar { it.uppercase() }
+private const val PHOTO_PIXELS = 320
 
-/** The Messages contact picker, full screen, asking who a spoken name is. */
+/** The contact photo behind [uri], scaled down for an avatar; null until it is loaded or when there is none. */
 @Composable
-internal fun AssistantPersonPicker(
-    title: String,
-    contacts: List<Contact>,
-    hasContactAccess: Boolean,
-    onRequestContactsPermission: () -> Unit,
-    onBack: () -> Unit,
-    onPick: (AssistantPerson) -> Unit
-) {
-    var search by remember { mutableStateOf("") }
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.systemBarsPadding()) {
-            ContactPickerPage(
-                contacts = contacts,
-                hasContactAccess = hasContactAccess,
-                isContactsLoading = false,
-                searchQuery = search,
-                titleColor = MaterialTheme.colorScheme.onSurface,
-                bodyColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                outlineColor = MaterialTheme.colorScheme.outline,
-                avatarColor = MaterialTheme.colorScheme.primaryContainer,
-                avatarTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                onSearchChange = { search = it },
-                onBack = onBack,
-                onRequestContactsPermission = onRequestContactsPermission,
-                onSelectContact = { onPick(AssistantPerson(it.name, it.phoneNumber)) },
-                title = title
-            )
-        }
+internal fun rememberContactPhoto(uri: String?): ImageBitmap? {
+    val context = LocalContext.current
+    var photo by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(uri) {
+        if (!uri.isNullOrBlank()) photo = withContext(Dispatchers.IO) { loadContactPhoto(context, Uri.parse(uri)) }
     }
+    return photo
 }
+
+private fun loadContactPhoto(context: Context, uri: Uri): ImageBitmap? = runCatching {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = maxOf(1, minOf(size.outWidth, size.outHeight) / PHOTO_PIXELS)
+    }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }?.asImageBitmap()
+}.getOrNull()

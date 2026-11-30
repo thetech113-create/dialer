@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.caller.ui.theme.oneUiColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -123,14 +126,18 @@ private fun ChangePersonDialog(spoken: String, onClose: () -> Unit, onPick: (Ass
     LaunchedEffect(hasAccess) {
         if (hasAccess) contacts = withContext(Dispatchers.IO) { runCatching { loadMessagingContacts(context) }.getOrDefault(emptyList()) }
     }
+    val photos = remember(contacts) { contacts.associate { it.phoneNumber to it.photoUri } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        AssistantPersonPicker(
-            title = "Who is ${spokenLabel(spoken)}?",
-            contacts = contacts,
-            hasContactAccess = hasAccess,
-            onRequestContactsPermission = { askAccess.launch(Manifest.permission.READ_CONTACTS) },
-            onBack = onClose,
-            onPick = onPick
-        )
+        Surface(modifier = Modifier.padding(12.dp), shape = RoundedCornerShape(34.dp), color = oneUiColors().card) {
+            AssistantPersonPicker(
+                title = "Who is ${spokenLabel(spoken)}?",
+                people = remember(contacts) { contacts.map { AssistantPerson(it.name, it.phoneNumber) } },
+                hasContactAccess = hasAccess,
+                onAllowContacts = { askAccess.launch(Manifest.permission.READ_CONTACTS) },
+                photo = { rememberContactPhoto(photos[it.number]) },
+                onPick = onPick,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+        }
     }
 }
