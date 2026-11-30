@@ -843,12 +843,6 @@ private fun CountdownText(shown: AssistantUi.Countdown, centered: Boolean) {
     }
 }
 
-private fun callingLabel(action: AssistantAction): String = when (action) {
-    AssistantAction.REDIAL -> "Redialling"
-    AssistantAction.CALL_BACK -> "Calling back"
-    else -> "Calling"
-}
-
 @Composable
 private fun PillButton(
     text: String,

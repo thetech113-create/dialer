@@ -91,6 +91,8 @@ class AssistantActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         setContent { CallerTheme { Screen() } }
+        // The voice needs a moment to start; it has to be ready when the countdown begins.
+        CallerAnnouncementManager.init(this)
         begin()
     }
 
@@ -105,6 +107,7 @@ class AssistantActivity : ComponentActivity() {
     override fun onPause() {
         // Something else came to the front (an incoming call, the lock screen): never dial from behind it.
         stopListening()
+        CallerAnnouncementManager.stopAssistantSpeech()
         if (!isFinishing) when (ui) {
             is AssistantUi.Countdown -> notice(AssistantNotice.CANCELLED)
             is AssistantUi.Listening -> notice(AssistantNotice.PAUSED)
@@ -280,7 +283,11 @@ class AssistantActivity : ComponentActivity() {
                 notice(AssistantNotice.NO_CALL_PERMISSION)
                 requestCallPermission()
             }
-            AssistantStep.COUNT_DOWN -> ui = countdown
+            AssistantStep.COUNT_DOWN -> {
+                ui = countdown
+                val contactName = person.name.takeIf { it != person.number }
+                CallerAnnouncementManager.speakAssistantCall(this, request.action, person.number, contactName)
+            }
         }
     }
 
@@ -310,7 +317,10 @@ class AssistantActivity : ComponentActivity() {
     private fun someoneElse() {
         when (val shown = ui) {
             is AssistantUi.Choose -> ui = AssistantUi.WhoIs(shown.request)
-            is AssistantUi.Countdown -> ui = AssistantUi.WhoIs(shown.request)
+            is AssistantUi.Countdown -> {
+                CallerAnnouncementManager.stopAssistantSpeech()
+                ui = AssistantUi.WhoIs(shown.request)
+            }
             else -> Unit
         }
     }
@@ -377,6 +387,7 @@ class AssistantActivity : ComponentActivity() {
         onCall = ::call,
         onClose = {
             stopListening()
+            CallerAnnouncementManager.stopAssistantSpeech()
             closing = true
         },
         onClosed = { finish() }

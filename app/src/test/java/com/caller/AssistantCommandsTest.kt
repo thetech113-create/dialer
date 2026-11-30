@@ -187,4 +187,11 @@ class AssistantCommandsTest {
     fun aMessageNeedsNoCallPermission() {
         assertEquals(AssistantStep.MESSAGE, assistantStep(AssistantAction.MESSAGE, hamsa.number, mayCall = false))
     }
+
+    @Test
+    fun theAssistantSaysWhoItCalls() {
+        assertEquals("Calling Nagaraj", callPhrase(AssistantAction.CALL, "Nagaraj"))
+        assertEquals("Redialling Humsaa", callPhrase(AssistantAction.REDIAL, "Humsaa"))
+        assertEquals("Calling back Nagaraj", callPhrase(AssistantAction.CALL_BACK, "Nagaraj"))
+    }
 }

@@ -38,6 +38,15 @@ internal fun assistantStep(action: AssistantAction, number: String, mayCall: Boo
 /** Codes such as *121# can change settings at the operator, so a voice call never dials one, whoever's number it is. */
 internal fun isDialCode(number: String): Boolean = sanitizePhoneNumberForCall(number).any { it == '*' || it == '#' }
 
+/** "Calling", "Redialling", "Calling back": shown on the screen and said aloud. */
+internal fun callingLabel(action: AssistantAction): String = when (action) {
+    AssistantAction.REDIAL -> "Redialling"
+    AssistantAction.CALL_BACK -> "Calling back"
+    else -> "Calling"
+}
+
+internal fun callPhrase(action: AssistantAction, spokenName: String): String = "${callingLabel(action)} $spokenName"
+
 private val politeStart = Regex("""^(?:(?:please|hey|ok|okay|can you|could you)\s+)+""", RegexOption.IGNORE_CASE)
 private val politeEnd = Regex("""\s+please$""", RegexOption.IGNORE_CASE)
 private val redialCommand =

@@ -152,6 +152,18 @@ object CallerAnnouncementManager {
             .build()
     }
 
+    // The assistant answers what the user just asked, so it is heard at the media volume, also on silent or vibrate.
+    private val assistantAudioAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    /** The text being spoken, or waiting for the voice to be ready, is the assistant's and not a caller's name. */
+    @Volatile
+    private var assistantSpeech = false
+
     private val focusAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -657,13 +669,7 @@ object CallerAnnouncementManager {
         }
 
         val customAlias = getAlias(appCtx, phoneNumber, resolvedContactName)
-        val spokenIdentity = when {
-            customAlias.isNotBlank() -> customAlias
-            !resolvedContactName.isNullOrBlank() ->
-                if (isIndianNamesEnabled(appCtx)) indianNameForEnglishVoice(resolvedContactName) else resolvedContactName
-            phoneNumber.isNotBlank() -> formatNumberForSpeech(phoneNumber)
-            else -> "Unknown caller"
-        }
+        val spokenIdentity = spokenIdentity(appCtx, customAlias, resolvedContactName, phoneNumber)
 
         UltraForensicLogger.info(
             FORENSIC_COMP,
@@ -671,6 +677,33 @@ object CallerAnnouncementManager {
             "hasCustomAlias=${customAlias.isNotBlank()} hasContact=${!resolvedContactName.isNullOrBlank()} spokenIdentity=${maskP2PDisplayValueForLog(spokenIdentity)}"
         )
         announce(appCtx, spokenIdentity, repeatWhileRinging = true)
+    }
+
+    /** How a person is said: the spoken name the user set, else the contact's name, else the number digit by digit. */
+    private fun spokenIdentity(context: Context, customAlias: String, contactName: String?, phoneNumber: String): String = when {
+        customAlias.isNotBlank() -> customAlias
+        !contactName.isNullOrBlank() ->
+            if (isIndianNamesEnabled(context)) indianNameForEnglishVoice(contactName) else contactName
+        phoneNumber.isNotBlank() -> formatNumberForSpeech(phoneNumber)
+        else -> "Unknown caller"
+    }
+
+    /** Says who the assistant is calling. [contactName] is null for a number that is not saved. */
+    internal fun speakAssistantCall(context: Context, action: AssistantAction, phoneNumber: String, contactName: String?) {
+        val appCtx = safeAppContext(context)
+        val who = spokenIdentity(appCtx, getAlias(appCtx, phoneNumber, contactName), contactName, phoneNumber)
+        val text = callPhrase(action, who)
+        appContextRef = appCtx
+        pendingTextToSpeak = text
+        shouldKeepAnnouncing = false
+        mainHandler.removeCallbacks(repeatRunnable)
+        assistantSpeech = true
+        if (isTtsInitialized && tts != null) speakInternal(appCtx, text, forceAudiblePreview = true) else init(appCtx)
+    }
+
+    /** Stops the assistant's voice, and only that: a caller being announced meanwhile is not cut off. */
+    internal fun stopAssistantSpeech() {
+        if (assistantSpeech) stop()
     }
 
     /** [asContactName]: speak it the way a saved contact's name is spoken (respelled when Indian names is on). */
@@ -682,6 +715,7 @@ object CallerAnnouncementManager {
         appContextRef = appCtx
         pendingTextToSpeak = text
         shouldKeepAnnouncing = false
+        assistantSpeech = false
         lastSpeakDispatchElapsedMs = 0L
         mainHandler.removeCallbacks(repeatRunnable)
 
@@ -726,6 +760,7 @@ object CallerAnnouncementManager {
 
         pendingTextToSpeak = fullText
         shouldKeepAnnouncing = repeatWhileRinging
+        assistantSpeech = false
 
         if (isDuplicateInFlight) {
             return
@@ -752,15 +787,15 @@ object CallerAnnouncementManager {
         engine.setPitch(1.0f)
         engine.setSpeechRate(1.0f)
 
-        val targetAttributes = if (useSamsungAccessibilityFallback) {
-            samsungFallbackAudioAttributes
-        } else {
-            ringAudioAttributes
+        val targetAttributes = when {
+            assistantSpeech -> assistantAudioAttributes
+            useSamsungAccessibilityFallback -> samsungFallbackAudioAttributes
+            else -> ringAudioAttributes
         }
-        val targetStream = if (useSamsungAccessibilityFallback) {
-            AudioManager.STREAM_NOTIFICATION
-        } else {
-            AudioManager.STREAM_RING
+        val targetStream = when {
+            assistantSpeech -> AudioManager.STREAM_MUSIC
+            useSamsungAccessibilityFallback -> AudioManager.STREAM_NOTIFICATION
+            else -> AudioManager.STREAM_RING
         }
 
         engine.setAudioAttributes(targetAttributes)
@@ -876,6 +911,7 @@ object CallerAnnouncementManager {
 
     fun stop() {
         shouldKeepAnnouncing = false
+        assistantSpeech = false
         pendingTextToSpeak = null
         lastDispatchedText = null
         lastSpeakDispatchElapsedMs = 0L
