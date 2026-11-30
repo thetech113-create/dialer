@@ -8827,6 +8827,8 @@ fun SettingsScreen(
         mutableStateOf(telecomManager?.defaultDialerPackage == context.packageName)
     }
     var isDefaultSmsState by remember { mutableStateOf(isDefaultSmsAppGranted(context)) }
+    var isAssistantState by remember { mutableStateOf(isAssistantRoleHeld(context)) }
+    var showAssistantNames by remember { mutableStateOf(false) }
     var isCallScreeningState by remember { mutableStateOf(if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false) }
     var hasOverlayState by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true) }
     var isUsageState by remember { mutableStateOf(isUsageAccessGranted(context)) }
@@ -8836,6 +8838,7 @@ fun SettingsScreen(
         val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
         isDefaultDialerState = telecomManager?.defaultDialerPackage == context.packageName
         isDefaultSmsState = isDefaultSmsAppGranted(context)
+        isAssistantState = isAssistantRoleHeld(context)
         isCallScreeningState = if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false
         hasOverlayState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
         isUsageState = isUsageAccessGranted(context)
@@ -8927,6 +8930,27 @@ fun SettingsScreen(
                     badgeText = if (isDefaultSmsState) "Default" else "Not Default",
                     badgeColor = if (isDefaultSmsState) Color(0xFF2E7D32) else Color(0xFFD84315),
                     onClick = onRequestDefaultSms
+                )
+
+                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                SettingItemRow(
+                    title = "Digital Assistant",
+                    subtitle = if (isAssistantState) "Say \"call Appa\" or \"message Amma I am coming\"" else "Tap, then choose this app as the digital assistant app",
+                    badgeText = if (isAssistantState) "Active" else "Not Set",
+                    badgeColor = if (isAssistantState) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                    onClick = { openAssistantSettings(context) },
+                    enabled = !isAssistantState
+                )
+
+                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                SettingItemRow(
+                    title = "Assistant Names",
+                    subtitle = "Who Appa, Amma and other spoken names are",
+                    badgeText = "View",
+                    badgeColor = MaterialTheme.colorScheme.primary,
+                    onClick = { showAssistantNames = true }
                 )
             }
         }
@@ -9250,6 +9274,8 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showAssistantNames) AssistantNamesDialog(onClose = { showAssistantNames = false })
 
     if (showLogDialog) {
         var currentLogDump by remember {

@@ -629,7 +629,7 @@ private fun DefaultSmsRoleRequiredGate(
     }
 }
 
-private fun loadMessagingContacts(context: Context): List<Contact> {
+internal fun loadMessagingContacts(context: Context): List<Contact> {
     val contactsByNumber = linkedMapOf<String, Contact>()
     val projection = arrayOf(
         ContactsContract.CommonDataKinds.Phone.CONTACT_ID,

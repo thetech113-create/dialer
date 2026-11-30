@@ -44,6 +44,16 @@ class ManifestExportTest {
     }
 
     @Test
+    fun theAssistantIsAScreenThatAnswersAssist() {
+        // Android lists an app under "Digital assistant app" when an exported screen answers ASSIST by default.
+        val assistant = components().first { it.attr("name") == ".AssistantActivity" }
+        assertEquals("true", assistant.attr("exported"))
+        assertEquals(listOf("android.intent.action.ASSIST"), assistant.actions())
+        val category = assistant.getElementsByTagName("category").item(0) as Element
+        assertEquals("android.intent.category.DEFAULT", category.attr("name"))
+    }
+
+    @Test
     fun theManifestWasFound() {
         assertFalse(components().isEmpty())
     }

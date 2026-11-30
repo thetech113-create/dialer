@@ -467,7 +467,7 @@ private fun MessagesThreadsPage(
 }
 
 @Composable
-private fun ContactPickerPage(
+internal fun ContactPickerPage(
     contacts: List<Contact>,
     hasContactAccess: Boolean,
     isContactsLoading: Boolean,
@@ -480,7 +480,8 @@ private fun ContactPickerPage(
     onSearchChange: (String) -> Unit,
     onBack: () -> Unit,
     onRequestContactsPermission: () -> Unit,
-    onSelectContact: (Contact) -> Unit
+    onSelectContact: (Contact) -> Unit,
+    title: String = "Choose Contact"
 ) {
     val filteredContacts = remember(contacts, searchQuery) {
         if (searchQuery.isBlank()) {
@@ -499,7 +500,7 @@ private fun ContactPickerPage(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Choose Contact", color = titleColor, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                Text(text = title, color = titleColor, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
             }
         }
 
@@ -1072,7 +1073,7 @@ private fun formatSmsMessageTimestamp(timestamp: Long): String {
     return formatter.format(Date(timestamp))
 }
 
-private fun formatSmsPhoneNumberForDisplay(phoneNumber: String): String {
+internal fun formatSmsPhoneNumberForDisplay(phoneNumber: String): String {
     if (phoneNumber.contains("*") || phoneNumber.contains("#")) return phoneNumber
     if (phoneNumber.startsWith("+")) return phoneNumber
     val digitsOnly = phoneNumber.filter { it.isDigit() }
