@@ -109,7 +109,11 @@ class WakeWordService : Service() {
         WakeWordSetting.engineStarting(this)
         val spotter = try {
             // Silence first: the engine has to work before the microphone is opened.
-            WakeWordSpotter(assets).also { it.hears(ShortArray(WAKE_SAMPLE_RATE), WAKE_SAMPLE_RATE) }
+            val taught = WakeWordSetting.taught(this)
+            WakeWordSpotter(assets, taught).also {
+                it.hears(ShortArray(WAKE_SAMPLE_RATE), WAKE_SAMPLE_RATE)
+                Log.w(WAKE_TAG, "engine_ready selfcheck=${it.selfCheck()} taught=${taught.size}")
+            }
         } catch (e: Throwable) {
             Log.e(WAKE_TAG, "engine_failed ${e.javaClass.simpleName}: ${e.message}")
             WakeWordSetting.engineFailed(this)
@@ -119,6 +123,10 @@ class WakeWordService : Service() {
         WakeWordSetting.engineWorks(this)
         val piece = ShortArray(PIECE)
         while (waitUntilListening()) {
+            if (!isMicrophoneAllowed(this)) {
+                main.post { stopSelf() }
+                break
+            }
             val heard = openMicrophone()?.let { microphone -> useMicrophone(microphone, spotter, piece) }
             if (heard == null) pause(OPENING_MS)
             if (heard == true && running) {
@@ -157,27 +165,6 @@ class WakeWordService : Service() {
         Log.w(WAKE_TAG, "listening ${spotter.sound} muted=$muted")
     }
 
-    @SuppressLint("MissingPermission")
-    private fun openMicrophone(): AudioRecord? {
-        if (!isMicrophoneAllowed(this)) {
-            main.post { stopSelf() }
-            return null
-        }
-        val smallest = AudioRecord.getMinBufferSize(WAKE_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val microphone = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                WAKE_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(smallest, PIECE * 8)
-            )
-        }.getOrNull() ?: return null
-        if (microphone.state == AudioRecord.STATE_INITIALIZED) return microphone
-        microphone.release()
-        return null
-    }
-
     /** Returns when the microphone may be open; false when the service is over. */
     private fun waitUntilListening(): Boolean = synchronized(lock) {
         // The state is read while holding the lock, so a change of the screen between reading and waiting is not missed.
@@ -195,7 +182,7 @@ class WakeWordService : Service() {
         screenOn = getSystemService(PowerManager::class.java).isInteractive,
         locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked,
         audioInUse = getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL,
-        assistantOpen = AssistantActivity.isOpen
+        assistantOpen = AssistantActivity.isOpen || WakeWordTeachActivity.isOpen
     )
 
     private fun openAssistant() {
@@ -252,6 +239,24 @@ class WakeWordService : Service() {
         internal fun isMicrophoneAllowed(context: Context): Boolean =
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+        /** The caller has checked [isMicrophoneAllowed]. */
+        @SuppressLint("MissingPermission")
+        internal fun openMicrophone(): AudioRecord? {
+            val smallest = AudioRecord.getMinBufferSize(WAKE_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val microphone = runCatching {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    WAKE_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(smallest, PIECE * 8)
+                )
+            }.getOrNull() ?: return null
+            if (microphone.state == AudioRecord.STATE_INITIALIZED) return microphone
+            microphone.release()
+            return null
+        }
+
         /** Called while the app is on screen: the only time Android lets this service have the microphone. */
         fun startIfOn(context: Context) {
             if (isRunning || !WakeWordSetting.isOn(context) || !isMicrophoneAllowed(context)) return
@@ -263,6 +268,16 @@ class WakeWordService : Service() {
             // Not startForegroundService: when Android refuses the microphone, that would crash the app instead.
             runCatching { context.startService(Intent(context, WakeWordService::class.java)) }
                 .onFailure { Log.w(WAKE_TAG, "start_failed ${it.javaClass.simpleName}") }
+        }
+
+        /** So that it listens for what was just taught. Called while the app is on screen, like [startIfOn]. */
+        internal fun restart(context: Context) {
+            if (isRunning) {
+                stop(context)
+                Handler(Looper.getMainLooper()).postDelayed({ startIfOn(context) }, 1_500)
+            } else {
+                startIfOn(context)
+            }
         }
 
         fun stop(context: Context) {

@@ -200,10 +200,10 @@ internal fun filterPeople(people: List<AssistantPerson>, query: String): List<As
 }
 
 private val PanelShape = RoundedCornerShape(34.dp)
-private val PanelPadding = 22.dp
+internal val PanelPadding = 22.dp
 
 /** Panels lower than this (landscape) put things side by side; lower than [SmallPanel] (small phones) make them smaller. */
-private val LowPanel = 420.dp
+internal val LowPanel = 420.dp
 private val SmallPanel = 560.dp
 
 /** The assistant: a panel over whatever is on screen. [level] is how loud the voice is, 0 to 1. */
@@ -218,23 +218,38 @@ internal fun AssistantScreen(
     photo: @Composable (AssistantPerson) -> ImageBitmap?,
     actions: AssistantActions
 ) {
+    AssistantPanel(closing, ui is AssistantUi.Listening, level, actions.onClose, actions.onClosed) { room ->
+        StateContent(ui, room, level, suggestions, people, hasContactAccess, photo, actions)
+    }
+}
+
+/** The panel that slides over whatever is on screen, with [content] in it. */
+@Composable
+internal fun AssistantPanel(
+    closing: Boolean,
+    listening: Boolean,
+    level: () -> Float,
+    onClose: () -> Unit,
+    onClosed: () -> Unit,
+    content: @Composable ColumnScope.(room: Dp) -> Unit
+) {
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = !closing
     LaunchedEffect(closing, visible.isIdle, visible.currentState) {
-        if (closing && visible.isIdle && !visible.currentState) actions.onClosed()
+        if (closing && visible.isIdle && !visible.currentState) onClosed()
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         val panelMaxHeight = maxHeight * 0.88f
         AnimatedVisibility(visibleState = visible, enter = fadeIn(tween(260)), exit = fadeOut(tween(180))) {
-            Backdrop(listening = ui is AssistantUi.Listening, level = level, onClick = actions.onClose)
+            Backdrop(listening = listening, level = level, onClick = onClose)
         }
         AnimatedVisibility(
             visibleState = visible,
             enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(180))
         ) {
-            Panel(maxHeight = panelMaxHeight, listening = ui is AssistantUi.Listening, level = level, onClose = actions.onClose) {
-                StateContent(ui, panelMaxHeight, level, suggestions, people, hasContactAccess, photo, actions)
+            Panel(maxHeight = panelMaxHeight, listening = listening, level = level, onClose = onClose) {
+                content(panelMaxHeight)
             }
         }
     }
@@ -494,7 +509,7 @@ private fun NoticeContent(shown: AssistantUi.Notice, room: Dp, suggestions: List
 }
 
 @Composable
-private fun AllowButton(text: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun AllowButton(text: String, icon: ImageVector, onClick: () -> Unit) {
     PillButton(
         text = text,
         icon = icon,
@@ -506,7 +521,7 @@ private fun AllowButton(text: String, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(
         text = text,
         color = oneUiColors().textPrimary,
@@ -524,7 +539,7 @@ private fun Title(text: String) {
 }
 
 @Composable
-private fun Detail(text: String) {
+internal fun Detail(text: String) {
     Text(
         text = text,
         color = oneUiColors().textSecondary,
@@ -582,11 +597,11 @@ private fun suggestionIcon(suggestion: String): ImageVector = when {
     else -> Icons.Rounded.Call
 }
 
-private enum class OrbMode { LISTENING, THINKING, IDLE }
+internal enum class OrbMode { LISTENING, THINKING, IDLE }
 
 /** The microphone: waves and halos follow the voice while listening, an arc turns while understanding. */
 @Composable
-private fun VoiceOrb(mode: OrbMode, level: () -> Float, label: String, low: Boolean, onClick: () -> Unit) {
+internal fun VoiceOrb(mode: OrbMode, level: () -> Float, label: String, low: Boolean, onClick: () -> Unit) {
     val seconds = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(mode) {
         if (mode == OrbMode.IDLE) return@LaunchedEffect
@@ -844,7 +859,7 @@ private fun CountdownText(shown: AssistantUi.Countdown, centered: Boolean) {
 }
 
 @Composable
-private fun PillButton(
+internal fun PillButton(
     text: String,
     icon: ImageVector?,
     background: Color,

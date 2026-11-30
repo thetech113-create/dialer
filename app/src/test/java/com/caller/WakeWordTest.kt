@@ -85,6 +85,35 @@ class WakeWordTest {
         assertTrue(boost.boost <= 40f)
     }
 
+    // A voice that was heard 1 of 14 times was heard 13 of 14 once its own way of saying it was learned (2026-11-30).
+    @Test
+    fun onlyPhrasesThatCanBeHeyPhoneAreLearned() {
+        val start = "\u2581"
+        assertTrue(isWakeWordLike(listOf("${start}HA", "IR", "${start}FOR", "M")))
+        assertTrue(isWakeWordLike(listOf("${start}HE", "Y", "${start}PO", "N")))
+        assertFalse(isWakeWordLike(emptyList()))
+        assertFalse("found in other talk", isWakeWordLike(listOf("${start}A")))
+        assertFalse(isWakeWordLike(listOf("${start}HERE", "${start}FOR")))
+        assertFalse("a sentence", isWakeWordLike(List(12) { "${start}THE" }))
+        assertEquals("HEY PON", wakeWordLabel(listOf("${start}HE", "Y", "${start}PO", "N")))
+    }
+
+    // The engine gives no stream for a part it does not know, and using that ends the app.
+    @Test
+    fun aTaughtPhraseWithAnUnknownPartIsLeftOut() {
+        val known = setOf("\u2581HE", "Y", "\u2581PO", "N")
+        assertEquals("\u2581HE Y \u2581PO N", taughtKeywords(listOf("\u2581HE Y \u2581PO N", "\u2581HE Q", ""), known))
+        assertEquals("", taughtKeywords(emptyList(), known))
+    }
+
+    @Test
+    fun theSelfCheckPhraseIsKnownToTheModel() {
+        val folder = listOf("src/main/assets/wakeword", "app/src/main/assets/wakeword").map(::File).first { it.exists() }
+        val known = File(folder, "tokens.txt").readLines().map { it.substringBeforeLast(' ') }.toSet()
+        assertTrue(known.containsAll(listOf("\u2581", "L", "IGHT", "\u2581UP")))
+        assertTrue(File(folder, "check.wav").readBytes().copyOfRange(0, 4).decodeToString() == "RIFF")
+    }
+
     @Test
     fun theListeningServiceIsPrivateAndDeclaredAsMicrophone() {
         val file = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml").map(::File).first { it.exists() }

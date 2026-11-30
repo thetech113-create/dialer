@@ -286,6 +286,12 @@
         </activity>
 
         <activity
+            android:name=".WakeWordTeachActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/Theme.Caller.CallScreen" />
+
+        <activity
             android:name=".WidgetCallActivity"
             android:excludeFromRecents="true"
             android:exported="false"

@@ -8832,6 +8832,7 @@ fun SettingsScreen(
     var isAssistantState by remember { mutableStateOf(isAssistantRoleHeld(context)) }
     var showAssistantNames by remember { mutableStateOf(false) }
     var isHeyPhoneState by remember { mutableStateOf(WakeWordSetting.isOn(context)) }
+    var isHeyPhoneTaught by remember { mutableStateOf(WakeWordSetting.taught(context).isNotEmpty()) }
     var isCallScreeningState by remember { mutableStateOf(if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false) }
     var hasOverlayState by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true) }
     var isUsageState by remember { mutableStateOf(isUsageAccessGranted(context)) }
@@ -8843,6 +8844,7 @@ fun SettingsScreen(
         isDefaultSmsState = isDefaultSmsAppGranted(context)
         isAssistantState = isAssistantRoleHeld(context)
         isHeyPhoneState = WakeWordSetting.isOn(context)
+        isHeyPhoneTaught = WakeWordSetting.taught(context).isNotEmpty()
         isCallScreeningState = if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false
         hasOverlayState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
         isUsageState = isUsageAccessGranted(context)
@@ -8960,6 +8962,14 @@ fun SettingsScreen(
                 Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                 HeyPhoneRow(isOn = isHeyPhoneState, hasOverlay = hasOverlayState, onChange = { isHeyPhoneState = it })
+
+                SettingItemRow(
+                    title = "Teach Hey Phone",
+                    subtitle = "Say it 4 times so that it knows how you say it",
+                    badgeText = if (isHeyPhoneTaught) "Taught" else "Teach",
+                    badgeColor = if (isHeyPhoneTaught) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
+                    onClick = { context.startActivity(Intent(context, WakeWordTeachActivity::class.java)) }
+                )
             }
         }
 
