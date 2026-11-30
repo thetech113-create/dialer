@@ -38,6 +38,15 @@ class WakeWordTest {
         for (name in listOf("encoder.onnx", "decoder.onnx", "joiner.onnx")) assertTrue(name, File(folder, name).length() > 100_000)
     }
 
+    // 8.10.134 crashed on the first sound (log 2026-11-30): the published encoder adds a 17th frame where its next step
+    // needs 16. This is the repaired file; a fresh download of the published one would bring the crash back.
+    @Test
+    fun theEncoderIsTheRepairedOne() {
+        val file = listOf("src/main/assets/wakeword/encoder.onnx", "app/src/main/assets/wakeword/encoder.onnx").map(::File).first { it.exists() }
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals("c2dd87acdfd0411760009354d389275a30520d9580bd981e5814403283b46d21", sha256)
+    }
+
     @Test
     fun theListeningServiceIsPrivateAndDeclaredAsMicrophone() {
         val file = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml").map(::File).first { it.exists() }
