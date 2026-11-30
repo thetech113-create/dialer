@@ -144,4 +144,47 @@ class AssistantCommandsTest {
         assertEquals(people, filterPeople(people, ""))
         assertEquals(emptyList<AssistantPerson>(), filterPeople(people, "zzz"))
     }
+
+    // Codex review 2026-11-30: a spoken "*121#" was refused, but a contact or a taught name holding it was dialled.
+    @Test
+    fun aDialCodeIsNeverCalledHoweverItWasReached() {
+        val balance = AssistantPerson("Balance", "*121#")
+        val forwarding = AssistantPerson("Forwarding", "**21*9876543210#")
+        val contact = understandAssistant(listOf("call balance"), names, people + balance)!!.match as AssistantMatch.One
+        val taught = understandAssistant(listOf("call my money"), mapOf("money" to forwarding), people)!!.match as AssistantMatch.One
+        for (person in listOf(contact.person, taught.person)) {
+            assertEquals(person.number, AssistantStep.REFUSE_DIAL_CODE, assistantStep(AssistantAction.CALL, person.number, mayCall = true))
+        }
+        for (action in listOf(AssistantAction.CALL, AssistantAction.REDIAL, AssistantAction.CALL_BACK)) {
+            for (code in listOf("*121#", "#31#9876543210", "*98", "* 1 2 1 #", "##002#")) {
+                assertEquals("$action $code", AssistantStep.REFUSE_DIAL_CODE, assistantStep(action, code, mayCall = true))
+            }
+        }
+    }
+
+    @Test
+    fun aDialCodeIsRefusedBeforePermissionIsAskedFor() {
+        assertEquals(AssistantStep.REFUSE_DIAL_CODE, assistantStep(AssistantAction.CALL, "*121#", mayCall = false))
+    }
+
+    // Codex review 2026-11-30: without the call permission the countdown ran and then opened the main screen.
+    @Test
+    fun thereIsNoCountdownWithoutTheCallPermission() {
+        for (action in listOf(AssistantAction.CALL, AssistantAction.REDIAL, AssistantAction.CALL_BACK)) {
+            assertEquals(AssistantStep.ASK_CALL_PERMISSION, assistantStep(action, nagaraj.number, mayCall = false))
+            assertEquals(AssistantStep.COUNT_DOWN, assistantStep(action, nagaraj.number, mayCall = true))
+        }
+    }
+
+    @Test
+    fun ordinaryNumbersAreCalled() {
+        for (number in listOf("9876543210", "+91 98765-43210", "112", "1800 123 4567", "080-22221111,,123")) {
+            assertEquals(number, AssistantStep.COUNT_DOWN, assistantStep(AssistantAction.CALL, number, mayCall = true))
+        }
+    }
+
+    @Test
+    fun aMessageNeedsNoCallPermission() {
+        assertEquals(AssistantStep.MESSAGE, assistantStep(AssistantAction.MESSAGE, hamsa.number, mayCall = false))
+    }
 }

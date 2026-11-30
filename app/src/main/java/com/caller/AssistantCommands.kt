@@ -25,6 +25,19 @@ internal data class AssistantRequest(
     val match: AssistantMatch = AssistantMatch.None
 )
 
+/** What has to happen next for the person the user asked to call or message. */
+internal enum class AssistantStep { MESSAGE, REFUSE_DIAL_CODE, ASK_CALL_PERMISSION, COUNT_DOWN }
+
+internal fun assistantStep(action: AssistantAction, number: String, mayCall: Boolean): AssistantStep = when {
+    action == AssistantAction.MESSAGE -> AssistantStep.MESSAGE
+    isDialCode(number) -> AssistantStep.REFUSE_DIAL_CODE
+    !mayCall -> AssistantStep.ASK_CALL_PERMISSION
+    else -> AssistantStep.COUNT_DOWN
+}
+
+/** Codes such as *121# can change settings at the operator, so a voice call never dials one, whoever's number it is. */
+internal fun isDialCode(number: String): Boolean = sanitizePhoneNumberForCall(number).any { it == '*' || it == '#' }
+
 private val politeStart = Regex("""^(?:(?:please|hey|ok|okay|can you|could you)\s+)+""", RegexOption.IGNORE_CASE)
 private val politeEnd = Regex("""\s+please$""", RegexOption.IGNORE_CASE)
 private val redialCommand =

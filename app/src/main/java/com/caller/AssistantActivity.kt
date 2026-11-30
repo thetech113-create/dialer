@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.caller.ui.theme.CallerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,9 +64,21 @@ class AssistantActivity : ComponentActivity() {
     private var askingPermission = false
     private val names by lazy { AssistantNames(this) }
 
+    /** The call that waits for the call permission. */
+    private var waitingCall: AssistantUi.Countdown? = null
+
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         askingPermission = false
         start()
+    }
+
+    private val askCallPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        askingPermission = false
+        val call = waitingCall
+        // The answer arrives just before the screen is in front again, and a countdown starts only in front.
+        if (call != null && missingCallPermissions().isEmpty()) {
+            lifecycleScope.launch { withResumed { proceed(call.request, call.person, call.remembered) } }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -258,11 +271,26 @@ class AssistantActivity : ComponentActivity() {
 
     private fun proceed(request: AssistantRequest, person: AssistantPerson, remembered: Boolean = false) {
         if (!inFront()) return
-        if (request.action == AssistantAction.MESSAGE) {
-            openMessage(person, request.text)
-        } else {
-            ui = AssistantUi.Countdown(request, person, remembered)
+        val countdown = AssistantUi.Countdown(request, person, remembered)
+        when (assistantStep(request.action, person.number, mayCall = missingCallPermissions().isEmpty())) {
+            AssistantStep.MESSAGE -> openMessage(person, request.text)
+            AssistantStep.REFUSE_DIAL_CODE -> notice(AssistantNotice.DIAL_CODE, person.name)
+            AssistantStep.ASK_CALL_PERMISSION -> {
+                waitingCall = countdown
+                notice(AssistantNotice.NO_CALL_PERMISSION)
+                requestCallPermission()
+            }
+            AssistantStep.COUNT_DOWN -> ui = countdown
         }
+    }
+
+    /** What [WidgetCallActivity] needs to dial. */
+    private fun missingCallPermissions(): List<String> =
+        listOf(Manifest.permission.CALL_PHONE).filterNot(::isGranted) + DualSimFixes.missingSubscriptionPermissions(this)
+
+    private fun requestCallPermission() {
+        askingPermission = true
+        askCallPermission.launch(missingCallPermissions().toTypedArray())
     }
 
     private fun pick(person: AssistantPerson) {
@@ -272,7 +300,10 @@ class AssistantActivity : ComponentActivity() {
             is AssistantUi.WhoIs -> shown.request to true
             else -> return
         }
-        if (remember) names.remember(request.who, person)
+        // A dial code is refused for calls, so it is not kept as the answer to a name either.
+        if (remember && (request.action == AssistantAction.MESSAGE || !isDialCode(person.number))) {
+            names.remember(request.who, person)
+        }
         proceed(request, person, remember)
     }
 
@@ -317,12 +348,16 @@ class AssistantActivity : ComponentActivity() {
 
     /** Android shows its permission question only until it is refused twice; after that only its settings page helps. */
     private fun allowMicrophone() {
-        if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            begin()
-        } else {
-            runCatching {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-            }
+        if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) begin() else openAppSettings()
+    }
+
+    private fun allowCalls() {
+        if (missingCallPermissions().any(::shouldShowRequestPermissionRationale)) requestCallPermission() else openAppSettings()
+    }
+
+    private fun openAppSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         }
     }
 
@@ -334,6 +369,7 @@ class AssistantActivity : ComponentActivity() {
     private val actions = AssistantActions(
         onMic = ::onMic,
         onAllowMicrophone = ::allowMicrophone,
+        onAllowCalls = ::allowCalls,
         onAllowContacts = ::allowContacts,
         onSuggestion = ::onSuggestion,
         onPick = ::pick,

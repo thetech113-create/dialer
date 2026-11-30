@@ -159,13 +159,16 @@ internal enum class AssistantNotice(val title: String, val detail: String) {
     PAUSED("Stopped listening", "Tap the microphone to speak."),
     CANCELLED("Call cancelled", "Tap the microphone to speak."),
     NO_CALLS("No calls to redial", "You have not called anyone yet."),
-    NO_MISSED_CALLS("No missed calls", "There is nobody to call back.")
+    NO_MISSED_CALLS("No missed calls", "There is nobody to call back."),
+    NO_CALL_PERMISSION("Calling is not allowed", "Allow calls so I can call for you."),
+    DIAL_CODE("That is a dial code", "Codes like *121# are not called by voice. Use the keypad.")
 }
 
 /** Everything the user can do on the assistant screen. */
 internal class AssistantActions(
     val onMic: () -> Unit,
     val onAllowMicrophone: () -> Unit,
+    val onAllowCalls: () -> Unit,
     val onAllowContacts: () -> Unit,
     val onSuggestion: (String) -> Unit,
     val onPick: (AssistantPerson) -> Unit,
@@ -479,22 +482,27 @@ private fun NoticeContent(shown: AssistantUi.Notice, room: Dp, suggestions: List
         Detail(shown.kind.detail)
         Spacer(Modifier.height(8.dp))
         if (shown.kind == AssistantNotice.NO_MICROPHONE) {
-            Spacer(Modifier.height(12.dp))
-            PillButton(
-                text = "Allow microphone",
-                icon = Icons.Rounded.Mic,
-                background = OneUi.Blue,
-                content = Color.White,
-                onClick = actions.onAllowMicrophone,
-                modifier = Modifier.padding(horizontal = PanelPadding).fillMaxWidth()
-            )
-            Spacer(Modifier.height(PanelPadding))
+            AllowButton("Allow microphone", Icons.Rounded.Mic, actions.onAllowMicrophone)
+        } else if (shown.kind == AssistantNotice.NO_CALL_PERMISSION) {
+            AllowButton("Allow calls", Icons.Rounded.Call, actions.onAllowCalls)
         } else {
             VoiceOrb(mode = OrbMode.IDLE, level = { 0f }, label = "Tap to speak", low = low, onClick = actions.onMic)
             Caption("Tap to speak")
             SuggestionRow(suggestions, actions.onSuggestion)
         }
     }
+}
+
+@Composable
+private fun AllowButton(text: String, icon: ImageVector, onClick: () -> Unit) {
+    PillButton(
+        text = text,
+        icon = icon,
+        background = OneUi.Blue,
+        content = Color.White,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = PanelPadding).padding(top = 12.dp, bottom = PanelPadding).fillMaxWidth()
+    )
 }
 
 @Composable
