@@ -8,6 +8,7 @@ import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import kotlin.math.abs
 
 internal const val WAKE_SAMPLE_RATE = 16_000
 
@@ -58,6 +59,27 @@ internal object WakeWordSetting {
     fun lastStartEndedTheApp(context: Context): Boolean = prefs(context).getBoolean("starting", false)
 }
 
+private const val SPEECH_PEAK = 0.35f
+private const val MOST_BOOST = 40f
+
+/**
+ * Makes quiet sound as loud as the model expects. The microphone mode for recognition has no automatic volume: speech at
+ * arm's length is about 30 dB quieter than the speech the model learned from, and it then misses most of it.
+ */
+internal class SoundBoost {
+    /** The loudest moment of the last seconds (1 = full scale); it fades slowly, so the boost does not jump between words. */
+    var peak = 0f
+        private set
+
+    fun apply(samples: ShortArray, count: Int): FloatArray {
+        var loudest = 0f
+        for (i in 0 until count) loudest = maxOf(loudest, abs(samples[i] / 32_768f))
+        peak = maxOf(peak * 0.99f, loudest)
+        val boost = if (peak >= SPEECH_PEAK) 1f else minOf(SPEECH_PEAK / maxOf(peak, 1e-6f), MOST_BOOST)
+        return FloatArray(count) { samples[it] / 32_768f * boost }
+    }
+}
+
 /** Finds "Hey Phone" in sound, on the phone itself: the model is in the app and nothing is stored or sent. */
 internal class WakeWordSpotter(assets: AssetManager) {
     private val spotter = KeywordSpotter(
@@ -74,14 +96,22 @@ internal class WakeWordSpotter(assets: AssetManager) {
                 numThreads = 1,
                 modelType = "zipformer2"
             ),
-            keywordsFile = "wakeword/keywords.txt"
+            keywordsFile = "wakeword/keywords.txt",
+            // Measured on computer voices at the loudness of a phone microphone, with the boost: the engine's own limits
+            // (0.25 and 2) heard 77 of 112, these heard 87, with 5 and 6 of 240 similar phrases taken for it.
+            keywordsThreshold = 0.1f,
+            numTrailingBlanks = 1
         )
     )
     private val stream = spotter.createStream("")
+    private val boost = SoundBoost()
+
+    /** The loudest moment of the last seconds, before the boost. */
+    val peak: Float get() = boost.peak
 
     /** True when "Hey Phone" was said in [samples] (or began just before them). */
     fun hears(samples: ShortArray, count: Int): Boolean {
-        stream.acceptWaveform(FloatArray(count) { samples[it] / 32_768f }, WAKE_SAMPLE_RATE)
+        stream.acceptWaveform(boost.apply(samples, count), WAKE_SAMPLE_RATE)
         var heard = false
         while (spotter.isReady(stream)) {
             spotter.decode(stream)

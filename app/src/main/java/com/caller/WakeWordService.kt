@@ -26,6 +26,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val WAKE_TAG = "WakeWordService"
@@ -38,6 +39,7 @@ private const val ACTION_TURN_OFF = "TURN_OFF_HEY_PHONE"
 /** Sound is looked at in pieces of a tenth of a second. */
 private const val PIECE = WAKE_SAMPLE_RATE / 10
 private const val PIECES_BETWEEN_CHECKS = 10
+private const val PIECES_BETWEEN_LOG_LINES = 100
 private const val OPENING_MS = 2_000L
 
 /**
@@ -138,7 +140,8 @@ class WakeWordService : Service() {
                 val count = microphone.read(piece, 0, piece.size)
                 if (count <= 0) return null
                 if (spotter.hears(piece, count)) return true
-                if (++pieces % PIECES_BETWEEN_CHECKS == 0 && !mayListenForWakeWord(state())) return false
+                if (++pieces % PIECES_BETWEEN_LOG_LINES == 0) logSound(microphone, spotter)
+                if (pieces % PIECES_BETWEEN_CHECKS == 0 && !mayListenForWakeWord(state())) return false
             }
             return false
         } catch (e: IllegalStateException) {
@@ -147,6 +150,12 @@ class WakeWordService : Service() {
             runCatching { microphone.stop() }
             microphone.release()
         }
+    }
+
+    /** Every ten seconds: without this a log cannot tell a muted or quiet microphone from words that were not recognised. */
+    private fun logSound(microphone: AudioRecord, spotter: WakeWordSpotter) {
+        val muted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) microphone.activeRecordingConfiguration?.isClientSilenced else null
+        Log.w(WAKE_TAG, "listening peak=${"%.4f".format(Locale.US, spotter.peak)} muted=$muted")
     }
 
     @SuppressLint("MissingPermission")

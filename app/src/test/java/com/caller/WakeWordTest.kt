@@ -47,6 +47,28 @@ class WakeWordTest {
         assertEquals("c2dd87acdfd0411760009354d389275a30520d9580bd981e5814403283b46d21", sha256)
     }
 
+    // 8.10.135 heard nothing (log 2026-11-30): this microphone mode is quiet by Android's own rules, and the model needs
+    // speech at a normal loudness.
+    @Test
+    fun quietSoundIsBoostedAndLoudSoundIsNot() {
+        fun tone(loudest: Int) = ShortArray(WAKE_SAMPLE_RATE / 10) { if (it % 2 == 0) loudest.toShort() else (-loudest).toShort() }
+        assertEquals(0.35f, SoundBoost().apply(tone(700), 1_600).max(), 0.01f)
+        assertEquals(0.61f, SoundBoost().apply(tone(20_000), 1_600).max(), 0.01f)
+        assertEquals("at most 40 times", 40 * 30 / 32_768f, SoundBoost().apply(tone(30), 1_600).max(), 0.001f)
+        assertEquals(0f, SoundBoost().apply(tone(0), 1_600).max(), 0f)
+    }
+
+    @Test
+    fun theBoostDoesNotJumpUpBetweenWords() {
+        val boost = SoundBoost()
+        val word = ShortArray(1_600) { if (it % 2 == 0) 3_000 else -3_000 }
+        boost.apply(word, 1_600)
+        val before = boost.apply(ShortArray(1_600) { 100 }, 1_600).max()
+        repeat(5) { boost.apply(ShortArray(1_600) { 100 }, 1_600) }
+        val after = boost.apply(ShortArray(1_600) { 100 }, 1_600).max()
+        assertTrue("$before -> $after", after < before * 1.1f)
+    }
+
     @Test
     fun theListeningServiceIsPrivateAndDeclaredAsMicrophone() {
         val file = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml").map(::File).first { it.exists() }
