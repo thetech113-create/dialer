@@ -472,6 +472,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
 
+        <!-- "Hey Phone", only while the user has it switched on. -->
+        <service
+            android:name=".WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <service
             android:name=".NotifListener"
             android:enabled="true"

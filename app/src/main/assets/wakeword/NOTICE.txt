@@ -1,0 +1,3 @@
+Keyword model: sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile, from https://github.com/k2-fsa/sherpa-onnx
+(Apache License 2.0). Engine: sherpa-onnx 2.0.3 (Apache License 2.0) with ONNX Runtime (MIT License).
+keywords.txt is "HEY PHONE" in the model's own word pieces.

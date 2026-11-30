@@ -116,8 +116,15 @@ class AssistantActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        isOpen = true
+        WakeWordService.startIfOn(this)
+    }
+
     override fun onStop() {
         super.onStop()
+        isOpen = false
         if (!askingPermission && !isChangingConfigurations) finish()
     }
 
@@ -407,6 +414,13 @@ class AssistantActivity : ComponentActivity() {
             photo = { rememberContactPhoto(photos[it.number]) },
             actions = actions
         )
+    }
+
+    companion object {
+        /** On screen: "Hey Phone" leaves the microphone to it. */
+        @Volatile
+        internal var isOpen = false
+            private set
     }
 }
 

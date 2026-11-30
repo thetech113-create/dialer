@@ -1306,6 +1306,8 @@ class MainActivity : ComponentActivity() {
         // Android does not restart the PC link after a force stop or an update. If the user left it on, bring it back
         // whenever the app comes to the front, so the PC Link switch matches what the user chose.
         if (LinkPrefs(this).autoStart && !LinkState.running) LinkService.start(this)
+        // The same for "Hey Phone": Android gives a service the microphone only when it starts while the app is on screen.
+        WakeWordService.startIfOn(this)
 
         // Every time the app comes to the front (not only first start): right after Clear data Android can
         // refuse the system block list for a moment, so a later resume must still restore the blocks.
@@ -8829,6 +8831,7 @@ fun SettingsScreen(
     var isDefaultSmsState by remember { mutableStateOf(isDefaultSmsAppGranted(context)) }
     var isAssistantState by remember { mutableStateOf(isAssistantRoleHeld(context)) }
     var showAssistantNames by remember { mutableStateOf(false) }
+    var isHeyPhoneState by remember { mutableStateOf(WakeWordSetting.isOn(context)) }
     var isCallScreeningState by remember { mutableStateOf(if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false) }
     var hasOverlayState by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true) }
     var isUsageState by remember { mutableStateOf(isUsageAccessGranted(context)) }
@@ -8839,6 +8842,7 @@ fun SettingsScreen(
         isDefaultDialerState = telecomManager?.defaultDialerPackage == context.packageName
         isDefaultSmsState = isDefaultSmsAppGranted(context)
         isAssistantState = isAssistantRoleHeld(context)
+        isHeyPhoneState = WakeWordSetting.isOn(context)
         isCallScreeningState = if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false
         hasOverlayState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
         isUsageState = isUsageAccessGranted(context)
@@ -8952,6 +8956,10 @@ fun SettingsScreen(
                     badgeColor = MaterialTheme.colorScheme.primary,
                     onClick = { showAssistantNames = true }
                 )
+
+                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                HeyPhoneRow(isOn = isHeyPhoneState, hasOverlay = hasOverlayState, onChange = { isHeyPhoneState = it })
             }
         }
 
