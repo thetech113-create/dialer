@@ -1,5 +1,5 @@
 Keyword model: sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile, from https://github.com/k2-fsa/sherpa-onnx
 (Apache License 2.0). Engine: sherpa-onnx 2.0.3 (Apache License 2.0) with ONNX Runtime (MIT License).
-keywords.txt is "HEY PHONE" in the model's own word pieces.
+keywords.txt is "HEY PHONE" in the model's own word pieces, and what the model writes when "phone" is said "pone".
 encoder.onnx is changed from the published file: its six downsample steps start at frame 16 instead of 15, so that they add
 no frame to the 16 they get (the published file fails on every input).

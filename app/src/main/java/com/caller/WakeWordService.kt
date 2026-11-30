@@ -26,7 +26,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val WAKE_TAG = "WakeWordService"
@@ -155,7 +154,7 @@ class WakeWordService : Service() {
     /** Every ten seconds: without this a log cannot tell a muted or quiet microphone from words that were not recognised. */
     private fun logSound(microphone: AudioRecord, spotter: WakeWordSpotter) {
         val muted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) microphone.activeRecordingConfiguration?.isClientSilenced else null
-        Log.w(WAKE_TAG, "listening peak=${"%.4f".format(Locale.US, spotter.peak)} muted=$muted")
+        Log.w(WAKE_TAG, "listening ${spotter.sound} muted=$muted")
     }
 
     @SuppressLint("MissingPermission")

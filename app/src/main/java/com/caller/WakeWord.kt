@@ -8,7 +8,8 @@ import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import kotlin.math.abs
+import java.util.Locale
+import kotlin.math.sqrt
 
 internal const val WAKE_SAMPLE_RATE = 16_000
 
@@ -59,23 +60,43 @@ internal object WakeWordSetting {
     fun lastStartEndedTheApp(context: Context): Boolean = prefs(context).getBoolean("starting", false)
 }
 
-private const val SPEECH_PEAK = 0.35f
+private const val SPEECH_LEVEL = 0.08f
 private const val MOST_BOOST = 40f
+
+/** Three seconds, in pieces of a tenth of a second. */
+private const val LEVEL_PIECES = 30
 
 /**
  * Makes quiet sound as loud as the model expects. The microphone mode for recognition has no automatic volume: speech at
- * arm's length is about 30 dB quieter than the speech the model learned from, and it then misses most of it.
+ * arm's length can be 30 dB quieter than the speech the model learned from, and it then misses most of it.
+ *
+ * It follows how loud most of the last seconds were, not their loudest moment: a tap on the screen is a loud click.
  */
 internal class SoundBoost {
-    /** The loudest moment of the last seconds (1 = full scale); it fades slowly, so the boost does not jump between words. */
-    var peak = 0f
+    private val levels = ArrayDeque<Float>()
+
+    /** How loud the louder part of the last seconds was (1 = full scale), before the boost. */
+    var level = 0f
+        private set
+
+    var boost = 1f
         private set
 
     fun apply(samples: ShortArray, count: Int): FloatArray {
-        var loudest = 0f
-        for (i in 0 until count) loudest = maxOf(loudest, abs(samples[i] / 32_768f))
-        peak = maxOf(peak * 0.99f, loudest)
-        val boost = if (peak >= SPEECH_PEAK) 1f else minOf(SPEECH_PEAK / maxOf(peak, 1e-6f), MOST_BOOST)
+        var sum = 0f
+        for (i in 0 until count) {
+            val sample = samples[i] / 32_768f
+            sum += sample * sample
+        }
+        val now = sqrt(sum / maxOf(count, 1))
+        levels.addLast(now)
+        if (levels.size > LEVEL_PIECES) levels.removeFirst()
+        level = levels.sorted()[minOf(levels.size - 1, (levels.size * 0.85f).toInt())]
+
+        // Down at once when something louder comes, up in small steps, so that it does not jump inside a word.
+        var wanted = minOf(SPEECH_LEVEL / maxOf(level, 1e-6f), 3 * SPEECH_LEVEL / maxOf(now, 1e-6f), MOST_BOOST)
+        wanted = maxOf(wanted, if (now < SPEECH_LEVEL) 1f else 0.5f)
+        boost = if (wanted < boost) wanted else minOf(wanted, boost * 1.25f)
         return FloatArray(count) { samples[it] / 32_768f * boost }
     }
 }
@@ -97,7 +118,7 @@ internal class WakeWordSpotter(assets: AssetManager) {
                 modelType = "zipformer2"
             ),
             keywordsFile = "wakeword/keywords.txt",
-            // Measured on computer voices at the loudness of a phone microphone, with the boost: the engine's own limits
+            // Measured on computer voices at the loudness of a phone microphone, with a boost: the engine's own limits
             // (0.25 and 2) heard 77 of 112, these heard 87, with 5 and 6 of 240 similar phrases taken for it.
             keywordsThreshold = 0.1f,
             numTrailingBlanks = 1
@@ -106,8 +127,8 @@ internal class WakeWordSpotter(assets: AssetManager) {
     private val stream = spotter.createStream("")
     private val boost = SoundBoost()
 
-    /** The loudest moment of the last seconds, before the boost. */
-    val peak: Float get() = boost.peak
+    /** How loud the sound is, and how much it is boosted, for the log. */
+    val sound: String get() = "level=${"%.4f".format(Locale.US, boost.level)} boost=${"%.1f".format(Locale.US, boost.boost)}"
 
     /** True when "Hey Phone" was said in [samples] (or began just before them). */
     fun hears(samples: ShortArray, count: Int): Boolean {

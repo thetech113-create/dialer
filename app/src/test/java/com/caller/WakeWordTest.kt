@@ -32,9 +32,13 @@ class WakeWordTest {
     fun everyPartOfTheKeywordIsKnownToTheModel() {
         val folder = listOf("src/main/assets/wakeword", "app/src/main/assets/wakeword").map(::File).first { it.exists() }
         val known = File(folder, "tokens.txt").readLines().map { it.substringBeforeLast(' ') }.toSet()
-        val keyword = File(folder, "keywords.txt").readText().trim().split(' ')
-        assertEquals("▁HEY▁PHONE", keyword.joinToString(""))
-        assertTrue("not in the model: ${keyword - known}", known.containsAll(keyword))
+        val keywords = File(folder, "keywords.txt").readLines().map { it.split(' ') }
+        assertTrue("not in the model: ${keywords.flatten() - known}", known.containsAll(keywords.flatten()))
+        // "phone" is often said "pone" here; the model then writes pon, bone or poem (2 of 21 were heard without these).
+        assertEquals(
+            listOf("PHONE", "PONE", "PON", "BONE", "POEM").map { "\u2581HEY\u2581$it" },
+            keywords.map { it.joinToString("") }
+        )
         for (name in listOf("encoder.onnx", "decoder.onnx", "joiner.onnx")) assertTrue(name, File(folder, name).length() > 100_000)
     }
 
@@ -47,26 +51,38 @@ class WakeWordTest {
         assertEquals("c2dd87acdfd0411760009354d389275a30520d9580bd981e5814403283b46d21", sha256)
     }
 
-    // 8.10.135 heard nothing (log 2026-11-30): this microphone mode is quiet by Android's own rules, and the model needs
-    // speech at a normal loudness.
+    private fun tone(loudest: Int, count: Int = WAKE_SAMPLE_RATE / 10) =
+        ShortArray(count) { if (it % 2 == 0) loudest.toShort() else (-loudest).toShort() }
+
     @Test
     fun quietSoundIsBoostedAndLoudSoundIsNot() {
-        fun tone(loudest: Int) = ShortArray(WAKE_SAMPLE_RATE / 10) { if (it % 2 == 0) loudest.toShort() else (-loudest).toShort() }
-        assertEquals(0.35f, SoundBoost().apply(tone(700), 1_600).max(), 0.01f)
-        assertEquals(0.61f, SoundBoost().apply(tone(20_000), 1_600).max(), 0.01f)
-        assertEquals("at most 40 times", 40 * 30 / 32_768f, SoundBoost().apply(tone(30), 1_600).max(), 0.001f)
+        val quiet = SoundBoost()
+        repeat(30) { quiet.apply(tone(300), 1_600) }
+        assertEquals(0.08f, quiet.apply(tone(300), 1_600).max(), 0.01f)
+        val loud = SoundBoost()
+        repeat(30) { loud.apply(tone(20_000), 1_600) }
+        assertTrue(loud.apply(tone(20_000), 1_600).max() <= 20_000 / 32_768f)
         assertEquals(0f, SoundBoost().apply(tone(0), 1_600).max(), 0f)
     }
 
+    // 8.10.136 followed the loudest moment, so one tap on the screen switched the boost off for many seconds (57 -> 29 of
+    // 60 clips heard).
     @Test
-    fun theBoostDoesNotJumpUpBetweenWords() {
+    fun aTapDoesNotSwitchTheBoostOff() {
         val boost = SoundBoost()
-        val word = ShortArray(1_600) { if (it % 2 == 0) 3_000 else -3_000 }
-        boost.apply(word, 1_600)
-        val before = boost.apply(ShortArray(1_600) { 100 }, 1_600).max()
-        repeat(5) { boost.apply(ShortArray(1_600) { 100 }, 1_600) }
-        val after = boost.apply(ShortArray(1_600) { 100 }, 1_600).max()
-        assertTrue("$before -> $after", after < before * 1.1f)
+        repeat(30) { boost.apply(tone(300), 1_600) }
+        val before = boost.apply(tone(300), 1_600).max()
+        boost.apply(ShortArray(1_600) { if (it < 80) 14_000 else 300 }, 1_600)
+        repeat(8) { boost.apply(tone(300), 1_600) }
+        val after = boost.apply(tone(300), 1_600).max()
+        assertTrue("$before -> $after", after > before * 0.7f)
+    }
+
+    @Test
+    fun theBoostIsLimited() {
+        val boost = SoundBoost()
+        repeat(60) { boost.apply(tone(3), 1_600) }
+        assertTrue(boost.boost <= 40f)
     }
 
     @Test
