@@ -70,8 +70,8 @@ internal fun HeyPhoneRow(isOn: Boolean, onChange: (Boolean) -> Unit) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Hey Phone", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
             Text(
-                "Say \"Hey Phone\" while this app is open to open the assistant. The microphone stays open; what is said near " +
-                    "the phone goes to the phone's speech recognizer and may be sent online. Not during calls or music.",
+                "Say \"Hey Phone\" while this app is open to open the assistant. It uses the phone's speech recognizer: what " +
+                    "you say while the app is open may be sent online. The phone may beep. Not during calls or music.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -101,8 +101,8 @@ internal fun HeyPhoneInOtherAppsRow(isServiceActive: Boolean) {
                 if (isOn && !isServiceActive) {
                     "One more step: as the digital assistant app choose None (or another app), and then this app again."
                 } else {
-                    "Listens in every app while the screen is on and unlocked, also when this app is closed. The microphone " +
-                        "stays open (green dot); when someone speaks, that may be sent online. Uses battery and data."
+                    "Listens in every app while the screen is on and unlocked, also when this app is closed. What is said near " +
+                        "the phone then may be sent online. Uses battery and data."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
