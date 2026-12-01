@@ -126,6 +126,32 @@ class HeyPhoneTest {
         assertFalse(quiet.failed)
     }
 
+    // Codex 2026-12-01: a recognizer that ignores the sound opens the microphone itself and still gives words.
+    @Test
+    fun theSteadyMicrophoneIsGivenUpWhenTheRecognizerDoesNotTakeTheSound() {
+        val refused = SteadyCheck()
+        assertFalse(refused.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_CLIENT))
+        assertTrue(refused.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_AUDIO))
+        val ownMicrophone = SteadyCheck()
+        assertFalse(ownMicrophone.fails(words = true, openedMicrophone = true, error = null))
+        assertTrue("its words prove nothing", ownMicrophone.fails(words = true, openedMicrophone = true, error = null))
+        val afterWords = SteadyCheck()
+        assertFalse(afterWords.fails(words = true, openedMicrophone = false, error = null))
+        assertFalse(afterWords.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
+        assertTrue("words from before do not protect it", afterWords.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_AUDIO))
+        val quiet = SteadyCheck()
+        repeat(50) { assertFalse("silence", quiet.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_NO_MATCH)) }
+        repeat(50) { assertFalse("no internet", quiet.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_NETWORK)) }
+    }
+
+    @Test
+    fun theSoundFromBetweenTwoSessionsIsKept() {
+        val ring = SoundRing(3)
+        assertEquals(0, ring.all().size)
+        for (i in 1..5) ring.add(byteArrayOf(i.toByte()))
+        assertEquals(listOf<Byte>(3, 4, 5), ring.all().map { it.single() })
+    }
+
     // What people say near the phone does not go into the log, only what was nearly "Hey Phone".
     @Test
     fun onlyNearMissesAreLogged() {

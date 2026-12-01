@@ -8962,6 +8962,7 @@ fun SettingsScreen(
 
                 HeyPhoneRow(isOn = isHeyPhoneState, onChange = { isHeyPhoneState = it })
 
+                if (isHeyPhoneState && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) HeyPhoneSteadyRows()
                 if (isHeyPhoneState && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     HeyPhoneInOtherAppsRow(isServiceActive = isHeyPhoneServiceState)
                 }

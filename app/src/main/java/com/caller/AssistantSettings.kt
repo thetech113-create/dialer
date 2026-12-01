@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -117,6 +118,48 @@ internal fun HeyPhoneInOtherAppsRow(isServiceActive: Boolean) {
                 if (on && !isServiceActive) openAssistantSettings(context)
             }
         )
+    }
+}
+
+/** One microphone that stays open, beside the way that works: the user can go back by switching it off. */
+@Composable
+internal fun HeyPhoneSteadyRows() {
+    val context = LocalContext.current
+    var isOn by remember { mutableStateOf(HeyPhoneSetting.isSteady(context)) }
+    var isOnDevice by remember { mutableStateOf(HeyPhoneSetting.isOnDevice(context)) }
+    SteadyRow(
+        title = "Keep microphone open (new)",
+        detail = (HeyPhone.steadyProblem?.takeIf { isOn }?.let { "Not in use: $it Switch it off and on to try again.\n" } ?: "") +
+            "The microphone stays open instead of going on and off; the green dot stays on. Everything said near the phone may " +
+            "be sent online. If Hey Phone does not work with it, switch it off.",
+        isOn = isOn,
+        onChange = { on ->
+            HeyPhoneSetting.setSteady(context, on)
+            isOn = on
+            HeyPhone.onSteadySwitched()
+        }
+    )
+    if (isOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) SteadyRow(
+        title = "Without internet (new)",
+        detail = "Listens with the recognizer on this phone: what is said is not sent online while it is in use. If it cannot " +
+            "be used, the switch above says so, and the recognizer that may send it online is used again.",
+        isOn = isOnDevice,
+        onChange = { on ->
+            HeyPhoneSetting.setOnDevice(context, on)
+            isOnDevice = on
+            HeyPhone.onSteadySwitched()
+        }
+    )
+}
+
+@Composable
+private fun SteadyRow(title: String, detail: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = isOn, onCheckedChange = onChange)
     }
 }
 
