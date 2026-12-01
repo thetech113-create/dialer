@@ -8966,7 +8966,6 @@ fun SettingsScreen(
                     HeyPhoneInOtherAppsRow(isServiceActive = isHeyPhoneServiceState)
                 }
                 if (isHeyPhoneState && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    HeyPhoneSteadyRow()
                     SettingItemRow(
                         title = "Test Hey Phone",
                         subtitle = "Say it 3 times; takes about 2 minutes. The recordings are not saved; the recognizer may send them online",
