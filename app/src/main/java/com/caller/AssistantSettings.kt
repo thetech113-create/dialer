@@ -120,6 +120,32 @@ internal fun HeyPhoneInOtherAppsRow(isServiceActive: Boolean) {
     }
 }
 
+/** Beside the way that works, until it has proved itself: the user can go back by switching it off. */
+@Composable
+internal fun HeyPhoneSteadyRow() {
+    val context = LocalContext.current
+    var isOn by remember { mutableStateOf(HeyPhoneSetting.isSteady(context)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Steady microphone (new)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "The microphone stays open instead of going on and off; the green dot stays on. " +
+                    "If Hey Phone does not work with it, switch it off.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = isOn,
+            onCheckedChange = { on ->
+                HeyPhoneSetting.setSteady(context, on)
+                isOn = on
+                HeyPhone.onSteadySwitched()
+            }
+        )
+    }
+}
+
 /** The names the assistant remembers: tap one to choose another person, or delete it. */
 @Composable
 internal fun AssistantNamesDialog(onClose: () -> Unit) {

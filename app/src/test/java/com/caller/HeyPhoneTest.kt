@@ -96,6 +96,29 @@ class HeyPhoneTest {
         assertNull("no microphone permission", heyPhoneRetryMs(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS))
     }
 
+    // 8.10.141 went dead because one stray word switched the way back off for good.
+    @Test
+    fun theSteadyMicrophoneIsGivenUpWhenTheRecognizerRefusesTwiceInARow() {
+        val refused = SteadyCheck()
+        assertFalse(refused.fails(words = false, error = SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS))
+        assertTrue(refused.fails(words = false, error = SpeechRecognizer.ERROR_CLIENT))
+        val afterWords = SteadyCheck()
+        assertFalse(afterWords.fails(words = true, error = null))
+        assertFalse(afterWords.fails(words = false, error = SpeechRecognizer.ERROR_AUDIO))
+        assertTrue("words from before do not protect it", afterWords.fails(words = false, error = SpeechRecognizer.ERROR_AUDIO))
+        val quiet = SteadyCheck()
+        repeat(50) { assertFalse("silence is not a refusal", quiet.fails(words = false, error = SpeechRecognizer.ERROR_NO_MATCH)) }
+        repeat(50) { assertFalse("no internet is not a refusal", quiet.fails(words = false, error = SpeechRecognizer.ERROR_NETWORK)) }
+    }
+
+    @Test
+    fun theSoundFromBetweenTwoSessionsIsKept() {
+        val ring = SoundRing(3)
+        assertEquals(0, ring.all().size)
+        for (i in 1..5) ring.add(byteArrayOf(i.toByte()))
+        assertEquals(listOf<Byte>(3, 4, 5), ring.all().map { it.single() })
+    }
+
     // What people say near the phone does not go into the log, only what was nearly "Hey Phone".
     @Test
     fun onlyNearMissesAreLogged() {
