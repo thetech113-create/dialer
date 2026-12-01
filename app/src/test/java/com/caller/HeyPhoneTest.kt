@@ -7,7 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 class HeyPhoneTest {
     @Test
@@ -29,11 +31,59 @@ class HeyPhoneTest {
     // Not during calls, and not over music: the recognizer would stop it.
     @Test
     fun itListensOnlyWhenNothingElseUsesSound() {
-        assertTrue(mayListenForHeyPhone(locked = false, audioMode = AudioManager.MODE_NORMAL, musicActive = false))
-        assertFalse(mayListenForHeyPhone(locked = true, audioMode = AudioManager.MODE_NORMAL, musicActive = false))
-        assertFalse(mayListenForHeyPhone(locked = false, audioMode = AudioManager.MODE_IN_CALL, musicActive = false))
-        assertFalse(mayListenForHeyPhone(locked = false, audioMode = AudioManager.MODE_RINGTONE, musicActive = false))
-        assertFalse(mayListenForHeyPhone(locked = false, audioMode = AudioManager.MODE_NORMAL, musicActive = true))
+        assertNull(heyPhoneWaitReason(locked = false, audioMode = AudioManager.MODE_NORMAL, musicActive = false, otherRecording = false))
+        assertEquals("locked", heyPhoneWaitReason(locked = true, audioMode = AudioManager.MODE_NORMAL, musicActive = false, otherRecording = false))
+        assertEquals("call", heyPhoneWaitReason(locked = false, audioMode = AudioManager.MODE_IN_CALL, musicActive = false, otherRecording = false))
+        assertEquals("call", heyPhoneWaitReason(locked = false, audioMode = AudioManager.MODE_RINGTONE, musicActive = false, otherRecording = false))
+        assertEquals("music", heyPhoneWaitReason(locked = false, audioMode = AudioManager.MODE_NORMAL, musicActive = true, otherRecording = false))
+        assertEquals("recording", heyPhoneWaitReason(locked = false, audioMode = AudioManager.MODE_NORMAL, musicActive = false, otherRecording = true))
+    }
+
+    private val inOtherApps = HeyPhoneState(
+        on = true, inOtherApps = true, appInFront = false, serviceBound = true, screenOn = true, assistantOpen = false
+    )
+
+    @Test
+    fun inOtherAppsItListensOnlyWithItsOwnSwitchOn() {
+        assertTrue(heyPhoneRuns(inOtherApps))
+        assertFalse(heyPhoneRuns(inOtherApps.copy(on = false)))
+        assertFalse("its own switch is off", heyPhoneRuns(inOtherApps.copy(inOtherApps = false)))
+        assertFalse("Android does not keep it running", heyPhoneRuns(inOtherApps.copy(serviceBound = false)))
+        assertFalse(heyPhoneRuns(inOtherApps.copy(screenOn = false)))
+        assertFalse("the assistant has the microphone", heyPhoneRuns(inOtherApps.copy(assistantOpen = true)))
+    }
+
+    // As confirmed working by the user in 8.10.139: it needs only the first switch.
+    @Test
+    fun withTheAppInFrontNothingChanged() {
+        val inApp = inOtherApps.copy(inOtherApps = false, appInFront = true, serviceBound = false)
+        assertTrue(heyPhoneRuns(inApp))
+        assertFalse(heyPhoneRuns(inApp.copy(on = false)))
+    }
+
+    // Below Android 12 choosing such an assistant would replace the phone's own speech recognizer, for every app.
+    @Test
+    fun theAssistantServiceExistsOnlyFromAndroid12() {
+        val res = listOf("src/main/res", "app/src/main/res").map(::File).first { it.exists() }
+        assertTrue(File(res, "values/bools.xml").readText().contains("<bool name=\"hey_phone_service\">false</bool>"))
+        assertTrue(File(res, "values-v31/bools.xml").readText().contains("<bool name=\"hey_phone_service\">true</bool>"))
+    }
+
+    @Test
+    fun onlyAndroidCanReachTheAssistantService() {
+        val file = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml").map(::File).first { it.exists() }
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(file)
+        val ns = "http://schemas.android.com/apk/res/android"
+        val services = doc.getElementsByTagName("service").let { list -> (0 until list.length).map { list.item(it) as Element } }
+        for (name in listOf(".HeyPhoneService", ".HeyPhoneSessionService")) {
+            val service = services.first { it.getAttributeNS(ns, "name") == name }
+            assertEquals(name, "android.permission.BIND_VOICE_INTERACTION", service.getAttributeNS(ns, "permission"))
+            assertEquals(name, "@bool/hey_phone_service", service.getAttributeNS(ns, "enabled"))
+        }
+        // Android wants its name, but it must never be offered to other apps as a recognizer.
+        val recognition = services.first { it.getAttributeNS(ns, "name") == ".HeyPhoneRecognitionService" }
+        assertEquals("false", recognition.getAttributeNS(ns, "exported"))
+        assertEquals(0, recognition.getElementsByTagName("intent-filter").length)
     }
 
     @Test

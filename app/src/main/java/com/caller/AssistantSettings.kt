@@ -63,6 +63,7 @@ internal fun HeyPhoneRow(isOn: Boolean, onChange: (Boolean) -> Unit) {
     fun set(on: Boolean) {
         HeyPhoneSetting.set(context, on)
         onChange(on)
+        HeyPhone.restart()
     }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) set(true) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -83,6 +84,36 @@ internal fun HeyPhoneRow(isOn: Boolean, onChange: (Boolean) -> Unit) {
                 } else {
                     set(on)
                 }
+            }
+        )
+    }
+}
+
+/** "Hey Phone" while this app is closed or behind another one. Off until the user turns it on. */
+@Composable
+internal fun HeyPhoneInOtherAppsRow(isServiceActive: Boolean) {
+    val context = LocalContext.current
+    var isOn by remember { mutableStateOf(HeyPhoneSetting.isInOtherApps(context)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Hey Phone in other apps", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (isOn && !isServiceActive) {
+                    "One more step: restart the phone, or choose another digital assistant app and then this app again."
+                } else {
+                    "Listens in every app while the screen is on and unlocked, also when this app is closed. What is said near " +
+                        "the phone then may be sent online. Uses battery and data."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = isOn,
+            onCheckedChange = { on ->
+                HeyPhoneSetting.setInOtherApps(context, on)
+                isOn = on
+                if (on && !isServiceActive) openAssistantSettings(context)
             }
         )
     }

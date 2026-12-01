@@ -922,7 +922,6 @@ internal fun isTelecomInCallAttributableToDial(telecomInCall: Boolean, callsLive
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Suppress("HandlerLeak")
 class MainActivity : ComponentActivity() {
-    internal val heyPhone = HeyPhone(this)
     companion object {
         // Newest call time Recents has already shown. Lives for the whole app process, so reloads, tab switches
         // and the screen being recreated after a call don't count as "a new call" (scroll-to-top only then).
@@ -1366,7 +1365,7 @@ class MainActivity : ComponentActivity() {
         UltraForensicLogger.init(this)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
-        lifecycle.addObserver(heyPhone)
+        lifecycle.addObserver(HeyPhone.observer(this))
         // The app may have been killed during a call that silenced the phone's sounds: put them back (BluetoothCallSilence.kt).
         restoreLeftOverCallSilence(this)
         CallScreenShown.add(callScreenDrawnListener)
@@ -8832,6 +8831,7 @@ fun SettingsScreen(
     var isAssistantState by remember { mutableStateOf(isAssistantRoleHeld(context)) }
     var showAssistantNames by remember { mutableStateOf(false) }
     var isHeyPhoneState by remember { mutableStateOf(HeyPhoneSetting.isOn(context)) }
+    var isHeyPhoneServiceState by remember { mutableStateOf(HeyPhoneService.isActive(context)) }
     var isCallScreeningState by remember { mutableStateOf(if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false) }
     var hasOverlayState by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true) }
     var isUsageState by remember { mutableStateOf(isUsageAccessGranted(context)) }
@@ -8842,6 +8842,7 @@ fun SettingsScreen(
         isDefaultDialerState = telecomManager?.defaultDialerPackage == context.packageName
         isDefaultSmsState = isDefaultSmsAppGranted(context)
         isAssistantState = isAssistantRoleHeld(context)
+        isHeyPhoneServiceState = HeyPhoneService.isActive(context)
         isCallScreeningState = if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false
         hasOverlayState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
         isUsageState = isUsageAccessGranted(context)
@@ -8958,13 +8959,11 @@ fun SettingsScreen(
 
                 Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                HeyPhoneRow(
-                    isOn = isHeyPhoneState,
-                    onChange = {
-                        isHeyPhoneState = it
-                        (activity as? MainActivity)?.heyPhone?.restart()
-                    }
-                )
+                HeyPhoneRow(isOn = isHeyPhoneState, onChange = { isHeyPhoneState = it })
+
+                if (isHeyPhoneState && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    HeyPhoneInOtherAppsRow(isServiceActive = isHeyPhoneServiceState)
+                }
             }
         }
 

@@ -10,13 +10,13 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 
 private const val HEY_PHONE_TAG = "HeyPhone"
@@ -31,6 +31,11 @@ internal object HeyPhoneSetting {
     fun isOn(context: Context): Boolean = prefs(context).getBoolean("on", false)
 
     fun set(context: Context, on: Boolean) = prefs(context).edit().putBoolean("on", on).apply()
+
+    /** Also while this app is closed or behind another one. Its own yes: far more of what is said is then listened to. */
+    fun isInOtherApps(context: Context): Boolean = prefs(context).getBoolean("in_other_apps", false)
+
+    fun setInOtherApps(context: Context, on: Boolean) = prefs(context).edit().putBoolean("in_other_apps", on).apply()
 }
 
 private const val HEY = "(?:hey|hay|hi|hai|he)"
@@ -45,9 +50,28 @@ internal fun isHeyPhone(heard: List<String>): Boolean = heard.any { heyPhone.con
 internal fun heyPhoneNearMiss(heard: List<String>): String? =
     heard.firstOrNull()?.let(::assistantNameKey)?.takeIf { it.split(' ').size <= 3 && heyOrPhone.containsMatchIn(it) }
 
-/** Not during calls, and not over music, which the recognizer would stop. */
-internal fun mayListenForHeyPhone(locked: Boolean, audioMode: Int, musicActive: Boolean): Boolean =
-    !locked && audioMode == AudioManager.MODE_NORMAL && !musicActive
+/** What decides whether "Hey Phone" is on duty at all. */
+internal data class HeyPhoneState(
+    val on: Boolean,
+    val inOtherApps: Boolean,
+    val appInFront: Boolean,
+    /** Android keeps [HeyPhoneService] running. */
+    val serviceBound: Boolean,
+    val screenOn: Boolean,
+    val assistantOpen: Boolean
+)
+
+internal fun heyPhoneRuns(state: HeyPhoneState): Boolean =
+    state.on && (state.appInFront || state.inOtherApps && state.serviceBound && state.screenOn && !state.assistantOpen)
+
+/** Why it has to wait now, or null. Not during calls, and not over music, which the recognizer would stop. */
+internal fun heyPhoneWaitReason(locked: Boolean, audioMode: Int, musicActive: Boolean, otherRecording: Boolean): String? = when {
+    locked -> "locked"
+    audioMode != AudioManager.MODE_NORMAL -> "call"
+    musicActive -> "music"
+    otherRecording -> "recording"
+    else -> null
+}
 
 /** How long to wait before listening again after [error] (null = it wrote something); null = when the app is opened again. */
 internal fun heyPhoneRetryMs(error: Int?): Long? = when (error) {
@@ -57,26 +81,68 @@ internal fun heyPhoneRetryMs(error: Int?): Long? = when (error) {
 }
 
 /**
- * Opens the assistant when the user says "Hey Phone" while [activity] is in front. It listens with the phone's own speech
- * recognizer, as the assistant does: the offline engine it had before wrote "here for" for this user's "Hey Phone".
+ * Opens the assistant when the user says "Hey Phone": while the app is in front, and in other apps when the user switched
+ * that on and Android keeps [HeyPhoneService] running. It listens with the phone's own speech recognizer, as the assistant
+ * does: the offline engine it had before wrote "here for" for this user's "Hey Phone".
  */
-internal class HeyPhone(private val activity: ComponentActivity) : DefaultLifecycleObserver {
+internal object HeyPhone {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var session: Session? = null
+    private var front: ComponentActivity? = null
+    private var service: HeyPhoneService? = null
+    private var assistantOpen = false
+    private var waiting: String? = null
 
-    override fun onCreate(owner: LifecycleOwner) = removeOldHeyPhone()
+    /** For [activity]'s lifecycle: it listens while that screen is in front. */
+    fun observer(activity: ComponentActivity) = object : DefaultLifecycleObserver {
+        override fun onCreate(owner: LifecycleOwner) = removeOldHeyPhone(activity)
 
-    override fun onResume(owner: LifecycleOwner) = restart()
+        override fun onResume(owner: LifecycleOwner) {
+            front = activity
+            restart()
+        }
 
-    override fun onPause(owner: LifecycleOwner) = stop()
+        override fun onPause(owner: LifecycleOwner) {
+            if (front === activity) front = null
+            restartSoon()
+        }
+    }
 
-    /** After the switch was changed, and whenever the app comes to the front. */
+    fun onService(bound: HeyPhoneService?) {
+        Log.w(HEY_PHONE_TAG, "service bound=${bound != null}")
+        service = bound
+        restart()
+    }
+
+    /** The assistant's screen has the microphone while it is open. */
+    fun onAssistant(open: Boolean) {
+        assistantOpen = open
+        if (open) stop() else restartSoon()
+    }
+
+    /** After a switch or the screen was changed, and whenever the app comes to the front. */
     fun restart() {
         stop()
-        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !HeyPhoneSetting.isOn(activity)) return
-        Log.w(HEY_PHONE_TAG, "on recognizer=${SpeechRecognizer.isRecognitionAvailable(activity)} microphone=${isMicrophoneAllowed(activity)}")
-        if (SpeechRecognizer.isRecognitionAvailable(activity) && isMicrophoneAllowed(activity)) listen()
+        val context = front ?: service ?: return
+        val state = HeyPhoneState(
+            on = HeyPhoneSetting.isOn(context),
+            inOtherApps = HeyPhoneSetting.isInOtherApps(context),
+            appInFront = front != null,
+            serviceBound = service != null,
+            screenOn = context.getSystemService(PowerManager::class.java).isInteractive,
+            assistantOpen = assistantOpen
+        )
+        if (!heyPhoneRuns(state)) return
+        val available = SpeechRecognizer.isRecognitionAvailable(context)
+        Log.w(HEY_PHONE_TAG, "on in_app=${state.appInFront} recognizer=$available microphone=${isMicrophoneAllowed(context)}")
+        if (available && isMicrophoneAllowed(context)) listen()
+    }
+
+    /** Not at once: the screen that comes next may need the microphone itself. */
+    private fun restartSoon() {
+        stop()
+        handler.postDelayed(::restart, 1_000)
     }
 
     private fun stop() {
@@ -87,15 +153,24 @@ internal class HeyPhone(private val activity: ComponentActivity) : DefaultLifecy
     }
 
     private fun listen() {
-        val audio = activity.getSystemService(AudioManager::class.java)
-        val locked = activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        if (!mayListenForHeyPhone(locked, audio.mode, audio.isMusicActive)) {
+        val context = front ?: service ?: return
+        val audio = context.getSystemService(AudioManager::class.java)
+        val reason = heyPhoneWaitReason(
+            locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+            audioMode = audio.mode,
+            musicActive = audio.isMusicActive,
+            // In other apps it must not take the microphone from a voice message or a video.
+            otherRecording = front == null && audio.activeRecordingConfigurations.isNotEmpty()
+        )
+        if (reason != waiting) Log.w(HEY_PHONE_TAG, "waiting=$reason")
+        waiting = reason
+        if (reason != null) {
             handler.postDelayed(::listen, 1_000)
             return
         }
         val listener = Session()
         session = listener
-        recognizer = SpeechRecognizer.createSpeechRecognizer(activity).apply {
+        recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
             setRecognitionListener(listener)
             startListening(speechIntent())
         }
@@ -107,13 +182,23 @@ internal class HeyPhone(private val activity: ComponentActivity) : DefaultLifecy
     }
 
     private fun onHeyPhone() {
-        Log.w(HEY_PHONE_TAG, "heard")
+        Log.w(HEY_PHONE_TAG, "heard in_app=${front != null}")
         stop()
-        activity.startActivity(Intent(activity, AssistantActivity::class.java))
+        val activity = front
+        if (activity != null) {
+            activity.startActivity(Intent(activity, AssistantActivity::class.java))
+        } else {
+            service?.showSession(Bundle(), 0)
+        }
+        // Cancelled when the assistant opens.
+        handler.postDelayed({
+            Log.w(HEY_PHONE_TAG, "assistant_did_not_open")
+            restart()
+        }, 3_000)
     }
 
     /** The answers for one time of listening; they are ignored once it is over. */
-    private inner class Session : RecognitionListener {
+    private class Session : RecognitionListener {
         private val isCurrent get() = session === this
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -146,15 +231,13 @@ internal class HeyPhone(private val activity: ComponentActivity) : DefaultLifecy
     }
 
     /** What 8.10.134 to 8.10.138 left on the phone. */
-    private fun removeOldHeyPhone() {
-        val notifications = activity.getSystemService(NotificationManager::class.java)
+    private fun removeOldHeyPhone(context: Context) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
         notifications.deleteNotificationChannel("hey_phone_listening")
         notifications.deleteNotificationChannel("hey_phone_heard")
-        activity.deleteSharedPreferences("wake_word")
+        context.deleteSharedPreferences("wake_word")
     }
 
-    companion object {
-        fun isMicrophoneAllowed(context: Context): Boolean =
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    }
+    fun isMicrophoneAllowed(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }

@@ -285,6 +285,28 @@
             </intent-filter>
         </activity>
 
+        <!-- "Hey Phone" in other apps: Android keeps it running while this app is the digital assistant (from Android 12). -->
+        <service
+            android:name=".HeyPhoneService"
+            android:enabled="@bool/hey_phone_service"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/hey_phone_service" />
+        </service>
+        <service
+            android:name=".HeyPhoneSessionService"
+            android:enabled="@bool/hey_phone_service"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name=".HeyPhoneRecognitionService"
+            android:exported="false" />
+
         <activity
             android:name=".WidgetCallActivity"
             android:excludeFromRecents="true"

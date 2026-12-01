@@ -93,6 +93,7 @@ class AssistantActivity : ComponentActivity() {
         setContent { CallerTheme { Screen() } }
         // The voice needs a moment to start; it has to be ready when the countdown begins.
         CallerAnnouncementManager.init(this)
+        HeyPhone.onAssistant(open = true)
         begin()
     }
 
@@ -116,8 +117,14 @@ class AssistantActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        HeyPhone.onAssistant(open = true)
+    }
+
     override fun onStop() {
         super.onStop()
+        HeyPhone.onAssistant(open = false)
         if (!askingPermission && !isChangingConfigurations) finish()
     }
 

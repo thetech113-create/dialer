@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android wants the name of a recognition service; from Android 12 it does not use it. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="com.caller.HeyPhoneRecognitionService"
+    android:sessionService="com.caller.HeyPhoneSessionService"
+    android:supportsAssist="true" />

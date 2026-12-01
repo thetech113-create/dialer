@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Below Android 12 choosing such an assistant would replace the phone's own speech recognizer, for every app. -->
+    <bool name="hey_phone_service">false</bool>
+</resources>
