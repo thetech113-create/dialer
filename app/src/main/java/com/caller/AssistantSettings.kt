@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -56,85 +55,21 @@ internal fun openAssistantSettings(context: Context) {
     }
 }
 
-/** Everything about "Hey Phone". Off until the user turns it on; the rest shows only while it is on. */
+/** "Hey Phone": one switch. Off until the user turns it on; how it listens is the app's business, the line below it says so. */
 @Composable
-internal fun HeyPhonePage(isServiceActive: Boolean, onBack: () -> Unit) {
+internal fun HeyPhoneSwitch(isServiceActive: Boolean) {
     val context = LocalContext.current
     var isOn by remember { mutableStateOf(HeyPhoneSetting.isOn(context)) }
-    var inOtherApps by remember { mutableStateOf(HeyPhoneSetting.isInOtherApps(context)) }
-    var isSteady by remember { mutableStateOf(HeyPhoneSetting.isSteady(context)) }
-    var isOnDevice by remember { mutableStateOf(HeyPhoneSetting.isOnDevice(context)) }
-    var showTrial by remember { mutableStateOf(false) }
+    val needsAssistant = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isServiceActive
     fun set(on: Boolean) {
         HeyPhoneSetting.set(context, on)
         isOn = on
-        HeyPhone.restart()
+        HeyPhone.onSwitched()
+        if (on && needsAssistant) openAssistantSettings(context)
     }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) set(true) }
-
-    SettingsPageFrame(SettingsPage.HEY_PHONE, onBack) {
-        SettingsGroup {
-            SettingsSwitchRow(
-                "Hey Phone",
-                "Say \"Hey Phone\" to open the assistant. What is said near the phone while it listens may be sent online. " +
-                    "It waits during calls, and during music unless the microphone is kept open",
-                isOn
-            ) { on ->
-                if (on && !HeyPhone.isMicrophoneAllowed(context)) askMicrophone.launch(Manifest.permission.RECORD_AUDIO) else set(on)
-            }
-            if (isOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                SettingsDivider()
-                SettingsSwitchRow(
-                    "In other apps",
-                    if (inOtherApps && !isServiceActive) {
-                        "One more step: as the digital assistant app choose None (or another app), and then this app again"
-                    } else {
-                        "Also while this app is closed, screen on and unlocked. What is said near the phone then may be sent online. " +
-                            "Uses battery and data"
-                    },
-                    inOtherApps
-                ) { on ->
-                    HeyPhoneSetting.setInOtherApps(context, on)
-                    inOtherApps = on
-                    HeyPhone.restart()
-                    if (on && !isServiceActive) openAssistantSettings(context)
-                }
-            }
-        }
-        if (isOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            SettingsGroup("More options") {
-                SettingsSwitchRow(
-                    "Keep microphone open",
-                    (HeyPhone.steadyProblem?.takeIf { isSteady }?.let { "Not in use: $it Switch it off and on to try again.\n" } ?: "") +
-                        "The microphone stays open and the green dot stays on. Off: it goes on and off, and the phone may beep",
-                    isSteady
-                ) { on ->
-                    HeyPhoneSetting.setSteady(context, on)
-                    isSteady = on
-                    HeyPhone.onSteadySwitched()
-                }
-                if (isSteady && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        "Without internet",
-                        "Uses the recognizer on this phone, so nothing is sent online. If it cannot be used, the line above says so, and " +
-                            "what is said may be sent online again",
-                        isOnDevice
-                    ) { on ->
-                        HeyPhoneSetting.setOnDevice(context, on)
-                        isOnDevice = on
-                        HeyPhone.onSteadySwitched()
-                    }
-                }
-                SettingsDivider()
-                SettingsNavRow(
-                    "Test Hey Phone",
-                    "Say it 3 times, about 2 minutes. The recordings are not saved; the recognizer may send them online",
-                    { showTrial = true }
-                )
-            }
-            if (showTrial) HeyPhoneTrialDialog(onClose = { showTrial = false })
-        }
+    SettingsSwitchRow("Hey Phone", heyPhoneSummary(isOn, HeyPhone.way(context), needsAssistant), isOn) { on ->
+        if (on && !HeyPhone.isMicrophoneAllowed(context)) askMicrophone.launch(Manifest.permission.RECORD_AUDIO) else set(on)
     }
 }
 

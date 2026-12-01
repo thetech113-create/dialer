@@ -2,6 +2,7 @@ package com.caller
 
 import android.media.AudioManager
 import android.speech.SpeechRecognizer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -39,26 +40,49 @@ class HeyPhoneTest {
         assertEquals("recording", heyPhoneWaitReason(locked = false, audioMode = AudioManager.MODE_NORMAL, musicActive = false, otherRecording = true))
     }
 
-    private val inOtherApps = HeyPhoneState(
-        on = true, inOtherApps = true, appInFront = false, serviceBound = true, screenOn = true, assistantOpen = false
-    )
+    private val inOtherApps = HeyPhoneState(on = true, appInFront = false, serviceBound = true, screenOn = true, assistantOpen = false)
 
     @Test
-    fun inOtherAppsItListensOnlyWithItsOwnSwitchOn() {
+    fun itListensInThisAppAndInOtherApps() {
         assertTrue(heyPhoneRuns(inOtherApps))
+        assertTrue(heyPhoneRuns(inOtherApps.copy(appInFront = true, serviceBound = false)))
         assertFalse(heyPhoneRuns(inOtherApps.copy(on = false)))
-        assertFalse("its own switch is off", heyPhoneRuns(inOtherApps.copy(inOtherApps = false)))
+        assertFalse(heyPhoneRuns(inOtherApps.copy(appInFront = true, on = false)))
         assertFalse("Android does not keep it running", heyPhoneRuns(inOtherApps.copy(serviceBound = false)))
         assertFalse(heyPhoneRuns(inOtherApps.copy(screenOn = false)))
         assertFalse("the assistant has the microphone", heyPhoneRuns(inOtherApps.copy(assistantOpen = true)))
     }
 
-    // As confirmed working by the user in 8.10.139: it needs only the first switch.
+    // Four switches became one (user, 2026-12-01). It also listens in other apps: who had that off is asked again.
     @Test
-    fun withTheAppInFrontNothingChanged() {
-        val inApp = inOtherApps.copy(inOtherApps = false, appInFront = true, serviceBound = false)
-        assertTrue(heyPhoneRuns(inApp))
-        assertFalse(heyPhoneRuns(inApp.copy(on = false)))
+    fun onlyWhoHadSaidYesToOtherAppsTooStaysOn() {
+        assertTrue("the user's phone", isHeyPhoneOn(on = true, inOtherApps = true, sdk = 36))
+        assertFalse(isHeyPhoneOn(on = true, inOtherApps = false, sdk = 36))
+        assertFalse(isHeyPhoneOn(on = false, inOtherApps = true, sdk = 36))
+        assertTrue("there were no other apps before Android 12", isHeyPhoneOn(on = true, inOtherApps = false, sdk = 30))
+    }
+
+    @Test
+    fun theSwitchSaysWhetherAnythingIsSentOnline() {
+        assertTrue(heyPhoneSummary(true, HeyPhoneWay.ON_DEVICE, needsAssistant = false).contains("Nothing is sent online until the assistant opens"))
+        assertTrue(heyPhoneSummary(true, HeyPhoneWay.ONLINE, needsAssistant = false).contains("may be sent online"))
+        assertTrue(heyPhoneSummary(false, HeyPhoneWay.ON_DEVICE, needsAssistant = false).contains("may what is said be sent online"))
+        assertTrue(heyPhoneSummary(false, HeyPhoneWay.ONLINE, needsAssistant = false).contains("may be sent online"))
+        assertTrue(heyPhoneSummary(true, HeyPhoneWay.ON_DEVICE, needsAssistant = true).contains("choose None"))
+    }
+
+    @Test
+    fun theRecognizerOnThePhoneIsGivenUpOnlyWhenItNeverHeardAWord() {
+        assertTrue(isOnDeviceDeaf(hasHeard = false, seconds = 90, loudMoments = 12))
+        assertFalse("too early", isOnDeviceDeaf(hasHeard = false, seconds = 89, loudMoments = 50))
+        assertFalse("nobody spoke", isOnDeviceDeaf(hasHeard = false, seconds = 290, loudMoments = 11))
+        assertFalse("it has worked on this phone", isOnDeviceDeaf(hasHeard = true, seconds = 290, loudMoments = 200))
+    }
+
+    // Android's recognizer takes 16-bit samples with the low byte first.
+    @Test
+    fun theSoundIsWrittenLowByteFirst() {
+        assertArrayEquals(byteArrayOf(0x34, 0x12, 0xFF.toByte(), 0xFF.toByte()), soundBytes(shortArrayOf(0x1234, -1)))
     }
 
     // Below Android 12 choosing such an assistant would replace the phone's own speech recognizer, for every app.

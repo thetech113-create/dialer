@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Log
 import java.util.Locale
@@ -23,6 +24,13 @@ private const val PIECE_SAMPLES = EAR_RATE / 10
 private const val PIECES_KEPT = 25
 private const val PIECES_A_MINUTE = 600
 private const val STUCK_PIECES = 300
+private const val LOUD_LEVEL = 0.05f
+private const val QUIET_LEVEL = 0.025f
+
+/** 16-bit samples, low byte first. */
+internal fun soundBytes(samples: ShortArray) = ByteArray(samples.size * 2) { i ->
+    (samples[i / 2].toInt() shr (if (i % 2 == 0) 0 else 8)).toByte()
+}
 
 /** The last pieces of sound, so that nothing said between two sessions of the recognizer is lost. */
 internal class SoundRing(private val size: Int) {
@@ -129,6 +137,14 @@ internal class HeyPhoneEar(private val onOpen: () -> Unit, private val onLost: (
     /** Null until it is open. */
     val audioSessionId: Int? get() = microphone?.audioSessionId
 
+    private val begun = SystemClock.elapsedRealtime()
+    val seconds: Long get() = (SystemClock.elapsedRealtime() - begun) / 1_000
+
+    /** How often it became loud, as when someone speaks close by. */
+    @Volatile
+    var loudMoments = 0
+        private set
+
     init {
         thread(name = "hey-phone-ear") { listen() }
     }
@@ -159,6 +175,7 @@ internal class HeyPhoneEar(private val onOpen: () -> Unit, private val onLost: (
             val samples = ShortArray(PIECE_SAMPLES)
             var pieces = 0
             var silent = 0
+            var isLoud = false
             var loudest = 0f
             while (open) {
                 val count = record.read(samples, 0, samples.size)
@@ -168,6 +185,8 @@ internal class HeyPhoneEar(private val onOpen: () -> Unit, private val onLost: (
                 }
                 val level = levelOf(samples, count)
                 loudest = maxOf(loudest, level)
+                if (!isLoud && level >= LOUD_LEVEL) loudMoments++
+                isLoud = if (isLoud) level > QUIET_LEVEL else level >= LOUD_LEVEL
                 silent = if (level == 0f) silent + 1 else 0
                 if (silent >= PIECES_A_MINUTE) {
                     lost("silent")

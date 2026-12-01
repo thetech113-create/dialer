@@ -60,7 +60,6 @@ internal enum class SettingsPage(val title: String) {
     PERMISSIONS("Permissions"),
     ANNOUNCEMENT("Caller announcement"),
     ASSISTANT("Assistant"),
-    HEY_PHONE("Hey Phone"),
     SPAM("Spam and blocking"),
     DEVICES("Linked devices"),
     UPDATE("Software update"),
@@ -70,7 +69,6 @@ internal enum class SettingsPage(val title: String) {
     val parent: SettingsPage?
         get() = when (this) {
             MAIN -> null
-            HEY_PHONE -> ASSISTANT
             else -> MAIN
         }
 
@@ -225,6 +223,7 @@ internal fun SettingsNavRow(
                 summary,
                 color = if (isAttention) attentionColor(palette) else palette.textSecondary,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 modifier = Modifier.padding(top = 2.dp)
             )
         }

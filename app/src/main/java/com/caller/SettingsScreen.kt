@@ -153,8 +153,7 @@ fun SettingsScreen(
                 SettingsPage.MAIN -> SettingsMainList(settingsSummary(context, permissions, isAssistant, deviceTick), onOpen = { page = it })
                 SettingsPage.PERMISSIONS -> PermissionsPage(permissions, back)
                 SettingsPage.ANNOUNCEMENT -> SettingsPageFrame(shown, back) { CallerAnnouncementSettingsCard(modifier = Modifier.fillMaxWidth()) }
-                SettingsPage.ASSISTANT -> AssistantPage(context, isAssistant, back, onHeyPhone = { page = SettingsPage.HEY_PHONE })
-                SettingsPage.HEY_PHONE -> HeyPhonePage(isHeyPhoneService, back)
+                SettingsPage.ASSISTANT -> AssistantPage(context, isAssistant, isHeyPhoneService, back)
                 SettingsPage.SPAM -> SpamPage(context, back)
                 SettingsPage.DEVICES -> SettingsPageFrame(shown, back) { MultiDeviceSettingsCard(modifier = Modifier.fillMaxWidth()) }
                 SettingsPage.UPDATE -> UpdatePage(context, activity, back)
@@ -278,7 +277,7 @@ private fun permissionItems(
 }
 
 @Composable
-private fun AssistantPage(context: Context, isAssistant: Boolean, onBack: () -> Unit, onHeyPhone: () -> Unit) {
+private fun AssistantPage(context: Context, isAssistant: Boolean, isServiceActive: Boolean, onBack: () -> Unit) {
     var showNames by remember { mutableStateOf(false) }
     SettingsPageFrame(SettingsPage.ASSISTANT, onBack) {
         if (!isAssistant) SettingsGroup {
@@ -287,13 +286,9 @@ private fun AssistantPage(context: Context, isAssistant: Boolean, onBack: () -> 
             )
         }
         SettingsGroup {
-            SettingsNavRow("Names", "Who Appa, Amma and other spoken names are", { showNames = true })
+            HeyPhoneSwitch(isServiceActive)
             SettingsDivider()
-            SettingsNavRow(
-                SettingsPage.HEY_PHONE.title,
-                if (HeyPhoneSetting.isOn(context)) "On" else "Off. Opens the assistant by voice",
-                onHeyPhone
-            )
+            SettingsNavRow("Names", "Who Appa, Amma and other spoken names are", { showNames = true })
         }
     }
     if (showNames) AssistantNamesDialog(onClose = { showNames = false })

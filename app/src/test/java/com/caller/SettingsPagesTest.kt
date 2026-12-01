@@ -40,8 +40,7 @@ class SettingsPagesTest {
             // announcements, devices, spam
             "CallerAnnouncementSettingsCard(", "MultiDeviceSettingsCard(", "\"block_unknown_numbers\"", "BUSINESS_CALLER_ID_PREF, true",
             // assistant and Hey Phone
-            "AssistantNamesDialog(onClose = { showNames", "HeyPhoneSetting.set(context", "HeyPhoneSetting.setInOtherApps(",
-            "HeyPhoneSetting.setSteady(", "HeyPhoneSetting.setOnDevice(", "HeyPhoneTrialDialog(",
+            "AssistantNamesDialog(onClose = { showNames", "HeyPhoneSetting.set(context",
             // update and logs
             "AppUpdateManager.checkForUpdate(activity, isManual = true)", "AppUpdateManager.installDownloadedUpdate(",
             "UltraForensicLogger.copyLogHistory(", "UltraForensicLogger.shareLogHistory(", "UltraForensicLogger.clearLogs("

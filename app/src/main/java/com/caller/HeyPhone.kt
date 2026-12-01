@@ -36,25 +36,44 @@ internal const val HEY_PHONE_TAG = "HeyPhone"
 internal object HeyPhoneSetting {
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("hey_phone", Context.MODE_PRIVATE)
 
-    fun isOn(context: Context): Boolean = prefs(context).getBoolean("on", false)
+    fun isOn(context: Context): Boolean = prefs(context).let {
+        isHeyPhoneOn(on = it.getBoolean("on", false), inOtherApps = it.getBoolean("in_other_apps", false), sdk = Build.VERSION.SDK_INT)
+    }
 
-    fun set(context: Context, on: Boolean) = prefs(context).edit().putBoolean("on", on).apply()
+    /** One switch for everything: in this app, in other apps, with one microphone that stays open. */
+    fun set(context: Context, on: Boolean) = prefs(context).edit().putBoolean("on", on).putBoolean("in_other_apps", on).apply()
 
-    /** Also while this app is closed or behind another one. Its own yes: far more of what is said is then listened to. */
-    fun isInOtherApps(context: Context): Boolean = prefs(context).getBoolean("in_other_apps", false)
+    /** The recognizer on the phone has written words, so it works here. */
+    fun hearsOnDevice(context: Context): Boolean = prefs(context).getBoolean("on_device_hears", false)
 
-    fun setInOtherApps(context: Context, on: Boolean) = prefs(context).edit().putBoolean("in_other_apps", on).apply()
-
-    /** One microphone that stays open. Its own switch until it has proved itself on the user's phone. */
-    fun isSteady(context: Context): Boolean = prefs(context).getBoolean("steady", false)
-
-    fun setSteady(context: Context, on: Boolean) = prefs(context).edit().putBoolean("steady", on).apply()
-
-    /** With [isSteady]: the recognizer that works on the phone, without internet. */
-    fun isOnDevice(context: Context): Boolean = prefs(context).getBoolean("on_device", false)
-
-    fun setOnDevice(context: Context, on: Boolean) = prefs(context).edit().putBoolean("on_device", on).apply()
+    fun setHearsOnDevice(context: Context) = prefs(context).edit().putBoolean("on_device_hears", true).apply()
 }
+
+/**
+ * Listening in other apps was a switch of its own until 8.10.147 (from Android 12). Who had said no to it has not said yes to
+ * the one switch there is now, and is asked again.
+ */
+internal fun isHeyPhoneOn(on: Boolean, inOtherApps: Boolean, sdk: Int): Boolean = on && (inOtherApps || sdk < Build.VERSION_CODES.S)
+
+/** How "Hey Phone" listens on this phone. The app chooses: the first one that works. */
+internal enum class HeyPhoneWay { ON_DEVICE, ONLINE }
+
+/** The line under the switch. */
+internal fun heyPhoneSummary(isOn: Boolean, way: HeyPhoneWay, needsAssistant: Boolean): String = when {
+    !isOn -> "Opens the assistant when you say \"Hey Phone\", in any app. " + when (way) {
+        HeyPhoneWay.ON_DEVICE -> "Listens on this phone; only if that fails may what is said be sent online"
+        HeyPhoneWay.ONLINE -> "What is said near the phone while it listens may be sent online"
+    }
+    needsAssistant -> "Works in this app. For other apps choose None as the digital assistant app, and then this app again"
+    way == HeyPhoneWay.ON_DEVICE -> "Listening on this phone. Nothing is sent online until the assistant opens"
+    else -> "Listening. What is said near the phone may be sent online"
+}
+
+/**
+ * Whether the recognizer on the phone hears at all. On some phones it never writes a word, whatever is said; the online one is
+ * used there. Once it has written one, it is never given up for silence.
+ */
+internal fun isOnDeviceDeaf(hasHeard: Boolean, seconds: Long, loudMoments: Int): Boolean = !hasHeard && seconds >= 90 && loudMoments >= 12
 
 private const val HEY = "(?:hey|hay|hi|hai|he)"
 private const val PHONE = "(?:phone|fone|phon|pone)"
@@ -71,7 +90,6 @@ internal fun heyPhoneNearMiss(heard: List<String>): String? =
 /** What decides whether "Hey Phone" is on duty at all. */
 internal data class HeyPhoneState(
     val on: Boolean,
-    val inOtherApps: Boolean,
     val appInFront: Boolean,
     /** Android keeps [HeyPhoneService] running. */
     val serviceBound: Boolean,
@@ -80,7 +98,7 @@ internal data class HeyPhoneState(
 )
 
 internal fun heyPhoneRuns(state: HeyPhoneState): Boolean =
-    state.on && (state.appInFront || state.inOtherApps && state.serviceBound && state.screenOn && !state.assistantOpen)
+    state.on && (state.appInFront || state.serviceBound && state.screenOn && !state.assistantOpen)
 
 /** Why it has to wait now, or null. Not during calls, and not over music, which the recognizer would stop. */
 internal fun heyPhoneWaitReason(locked: Boolean, audioMode: Int, musicActive: Boolean, otherRecording: Boolean): String? = when {
@@ -158,9 +176,16 @@ internal object HeyPhone {
     private var steadyCheck = SteadyCheck()
     private var notBefore = 0L
 
-    /** Why the steady microphone is not used although it is switched on; null = it is used. */
-    var steadyProblem by mutableStateOf<String?>(null)
-        private set
+    /** Why the steady microphone is not used; null = it is. */
+    private var steadyProblem by mutableStateOf<String?>(null)
+
+    /** Why the recognizer on the phone is not used; null = it is, where there is one. */
+    private var onDeviceProblem by mutableStateOf<String?>(null)
+
+    fun way(context: Context): HeyPhoneWay = if (usesSteady() && usesOnDevice(context)) HeyPhoneWay.ON_DEVICE else HeyPhoneWay.ONLINE
+
+    private fun usesOnDevice(context: Context) =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDeviceProblem == null && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
     /** For [activity]'s lifecycle: it listens while that screen is in front. */
     fun observer(activity: ComponentActivity) = object : DefaultLifecycleObserver {
@@ -189,9 +214,10 @@ internal object HeyPhone {
         if (open) stop("assistant") else restartSoon()
     }
 
-    /** After a switch of the steady microphone was changed. */
-    fun onSteadySwitched() {
+    /** After the switch was changed: everything is tried again. */
+    fun onSwitched() {
         steadyProblem = null
+        onDeviceProblem = null
         steadyCheck = SteadyCheck()
         notBefore = 0L
         stop("switch")
@@ -209,7 +235,7 @@ internal object HeyPhone {
         Log.w(
             HEY_PHONE_TAG,
             "on in_app=${front != null} recognizer=$available microphone=${isMicrophoneAllowed(context)} " +
-                "steady=${usesSteady(context)} on_device=${HeyPhoneSetting.isOnDevice(context)}"
+                "steady=${usesSteady()} way=${way(context)}"
         )
         if (available && isMicrophoneAllowed(context)) listen()
     }
@@ -218,7 +244,6 @@ internal object HeyPhone {
         val context = front ?: service ?: return false
         val state = HeyPhoneState(
             on = HeyPhoneSetting.isOn(context),
-            inOtherApps = HeyPhoneSetting.isInOtherApps(context),
             appInFront = front != null,
             serviceBound = service != null,
             screenOn = context.getSystemService(PowerManager::class.java).isInteractive,
@@ -251,8 +276,7 @@ internal object HeyPhone {
         session = null
     }
 
-    private fun usesSteady(context: Context) =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && steadyProblem == null && HeyPhoneSetting.isSteady(context)
+    private fun usesSteady() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && steadyProblem == null
 
     private fun waitReason(context: Context, otherRecording: Boolean, overMusic: Boolean = false): String? {
         val audio = context.getSystemService(AudioManager::class.java)
@@ -272,7 +296,7 @@ internal object HeyPhone {
 
     private fun listen() {
         val context = front ?: service ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && usesSteady(context)) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && usesSteady()) {
             keepSteady(context)
             return
         }
@@ -349,6 +373,15 @@ internal object HeyPhone {
             session?.over(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
         }
         if (steadyProblem != null) return
+        // Over all sessions since the microphone was opened: on some phones each of them is over after a few seconds.
+        val listening = ear
+        if (listening != null && session?.onDevice == true &&
+            isOnDeviceDeaf(HeyPhoneSetting.hearsOnDevice(context), listening.seconds, listening.loudMoments)
+        ) {
+            recognizer?.cancel()
+            endSession()
+            leaveOnDevice("deaf")
+        }
         if (ear == null) ear = HeyPhoneEar(onOpen = ::onEarOpen, onLost = ::onEarLost)
         startSteadySession(context)
         if (steadyProblem == null) handler.postDelayed(::listen, 1_000)
@@ -359,10 +392,19 @@ internal object HeyPhone {
     }
 
     private fun onEarLost(why: String) {
-        leaveSteady("The microphone gave no sound ($why).")
+        leaveSteady("no sound: $why")
     }
 
-    /** Back to the recognizer's own microphone, until the switch is turned off and on. Shown in Settings. */
+    /** To the online recognizer, on the same open microphone. Shown in Settings. */
+    private fun leaveOnDevice(problem: String) {
+        Log.w(HEY_PHONE_TAG, "on_device_left $problem")
+        onDeviceProblem = problem
+        steadyCheck = SteadyCheck()
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    /** Back to the recognizer's own microphone, until the switch is turned off and on. */
     private fun leaveSteady(problem: String) {
         Log.w(HEY_PHONE_TAG, "steady_left $problem")
         steadyProblem = problem
@@ -377,14 +419,10 @@ internal object HeyPhone {
         if (session != null || microphone.audioSessionId == null || SystemClock.elapsedRealtime() < notBefore) return
         // Not the screen's context: the session may outlive that screen.
         val app = context.applicationContext
-        val onDevice = HeyPhoneSetting.isOnDevice(app)
-        if (onDevice && !SpeechRecognizer.isOnDeviceRecognitionAvailable(app)) {
-            leaveSteady("This phone has no recognizer that works without internet.")
-            return
-        }
+        val onDevice = usesOnDevice(app)
         // Without room for another pipe it tries again in a second.
         val sound = runCatching { microphone.connect() }.getOrNull() ?: return
-        val listener = Session(isLong = false, sound = sound)
+        val listener = Session(isLong = false, sound = sound, onDevice = onDevice, loudBefore = microphone.loudMoments)
         session = listener
         val listening = recognizer ?: (
             if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(app) else SpeechRecognizer.createSpeechRecognizer(app)
@@ -410,8 +448,11 @@ internal object HeyPhone {
             recognizer?.destroy()
             recognizer = null
         }
+        val context = front ?: service
+        if (ended.onDevice && ended.hadWords && context != null) HeyPhoneSetting.setHearsOnDevice(context)
         if (steadyCheck.fails(ended.hadWords, ended.openedMicrophone, error)) {
-            leaveSteady("The phone's recognizer did not take the sound (${if (ended.openedMicrophone) "own microphone" else "error $error"}).")
+            val problem = if (ended.openedMicrophone) "own microphone" else "error $error"
+            if (ended.onDevice) leaveOnDevice(problem) else leaveSteady(problem)
         }
     }
 
@@ -438,7 +479,12 @@ internal object HeyPhone {
     }
 
     /** The answers for one time of listening; they are ignored once it is over. */
-    private class Session(val isLong: Boolean, val sound: HeyPhoneSound? = null) : RecognitionListener {
+    private class Session(
+        val isLong: Boolean,
+        val sound: HeyPhoneSound? = null,
+        val onDevice: Boolean = false,
+        private val loudBefore: Int = 0
+    ) : RecognitionListener {
         private val isCurrent get() = session === this
         private val begun = SystemClock.elapsedRealtime()
         private var last = emptyList<String>()
@@ -446,6 +492,9 @@ internal object HeyPhone {
         var loudMoments = 0
             private set
         val hadWords get() = last.isNotEmpty()
+
+        /** How often someone spoke up since it began, as the app's own microphone heard it. */
+        val loudHeard get() = (ear?.loudMoments ?: loudBefore) - loudBefore
         var openedMicrophone = false
         private var isReady = false
 
@@ -457,6 +506,7 @@ internal object HeyPhone {
             if (!isCurrent) return
             val heard = recognizedWords(words).filter { it.isNotBlank() }
             if (heard.isNotEmpty()) last = heard
+            if (heard.isNotEmpty() && onDevice) (front ?: service)?.let(HeyPhoneSetting::setHearsOnDevice)
             if (isHeyPhone(heard)) onHeyPhone()
         }
 
@@ -488,7 +538,7 @@ internal object HeyPhone {
             Log.w(
                 HEY_PHONE_TAG,
                 "steady_end seconds=$seconds ready=$isReady words=${last.firstOrNull()?.split(' ')?.size ?: 0} " +
-                    "near=${heyPhoneNearMiss(last)} loud=$loudMoments error=$error opened_microphone=$openedMicrophone"
+                    "near=${heyPhoneNearMiss(last)} loud=$loudHeard error=$error opened_microphone=$openedMicrophone on_device=$onDevice"
             )
             onSteadyEnd(this, error)
         }
