@@ -1,0 +1,63 @@
+package com.caller
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class SettingsPagesTest {
+    @Test
+    fun theBackKeyLeadsFromEveryPageToTheMainList() {
+        assertNull(SettingsPage.MAIN.parent)
+        for (page in SettingsPage.entries.filter { it != SettingsPage.MAIN }) {
+            val way = generateSequence(page) { it.parent }.toList()
+            assertEquals(page.name, SettingsPage.MAIN, way.last())
+            assertTrue("${page.name} is too deep", way.size <= 3)
+        }
+    }
+
+    @Test
+    fun theMainListTellsHowManyPermissionsNeedSomething() {
+        fun items(vararg granted: Boolean?) = granted.map { PermissionItem("Title", "Purpose", it, isNeeded = true) }
+        assertEquals("All set", permissionSummary(items(true, true)))
+        assertEquals("1 needs attention", permissionSummary(items(true, false)))
+        assertEquals("2 need attention", permissionSummary(items(false, false, true)))
+        assertEquals("what Android does not tell is no alarm", "All set", permissionSummary(items(true, null)))
+        val choice = PermissionItem("Digital assistant", "Purpose", false)
+        assertEquals("what the user may choose is no alarm", "All set", permissionSummary(items(true) + choice))
+    }
+
+    // The user's report 2026-12-01: too much clutter. Nothing may get lost or appear twice when it is moved to pages.
+    @Test
+    fun everyOptionIsStillThereOnce() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = listOf("SettingsScreen.kt", "AssistantSettings.kt").joinToString("\n") { File(folder, it).readText() }
+        val options = listOf(
+            // permissions and roles
+            "\"Default phone app\"", "\"Default messaging app\"", "\"Spam and call screening\"", "\"Show over other apps\"",
+            "\"Usage access\"", "\"No battery limits\"", "\"Xiaomi pop-ups\"", "\"Contacts, calls and messages\"",
+            // announcements, devices, spam
+            "CallerAnnouncementSettingsCard(", "MultiDeviceSettingsCard(", "\"block_unknown_numbers\"", "BUSINESS_CALLER_ID_PREF, true",
+            // assistant and Hey Phone
+            "AssistantNamesDialog(onClose = { showNames", "HeyPhoneSetting.set(context", "HeyPhoneSetting.setInOtherApps(",
+            "HeyPhoneSetting.setSteady(", "HeyPhoneSetting.setOnDevice(", "HeyPhoneTrialDialog(",
+            // update and logs
+            "AppUpdateManager.checkForUpdate(activity, isManual = true)", "AppUpdateManager.installDownloadedUpdate(",
+            "UltraForensicLogger.copyLogHistory(", "UltraForensicLogger.shareLogHistory(", "UltraForensicLogger.clearLogs("
+        )
+        for (option in options) assertEquals(option, 1, code.split(option).size - 1)
+    }
+
+    // The Linked devices page is not on screen when Settings opens, but these two questions must not wait there unseen.
+    @Test
+    fun aPairingRequestAndTheOwnNumberQuestionOpenTheirPage() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "SettingsScreen.kt").readText()
+        // Each on its own: with one shared yes/no a second question did not open the page again.
+        assertTrue(code.contains("LaunchedEffect(phoneQuestion, numberQuestion, pcQuestion)"))
+        assertTrue(code.contains("AccountDeviceHistoryManager.pendingPairingRequest?.id"))
+        assertTrue(code.contains("val pcQuestion = LinkState.pairRequest"))
+        assertTrue(code.contains("shouldPromptForNumber(context, it)"))
+    }
+}

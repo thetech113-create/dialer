@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,109 +56,85 @@ internal fun openAssistantSettings(context: Context) {
     }
 }
 
-/** The "Hey Phone" switch. Off until the user turns it on. */
+/** Everything about "Hey Phone". Off until the user turns it on; the rest shows only while it is on. */
 @Composable
-internal fun HeyPhoneRow(isOn: Boolean, onChange: (Boolean) -> Unit) {
+internal fun HeyPhonePage(isServiceActive: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
+    var isOn by remember { mutableStateOf(HeyPhoneSetting.isOn(context)) }
+    var inOtherApps by remember { mutableStateOf(HeyPhoneSetting.isInOtherApps(context)) }
+    var isSteady by remember { mutableStateOf(HeyPhoneSetting.isSteady(context)) }
+    var isOnDevice by remember { mutableStateOf(HeyPhoneSetting.isOnDevice(context)) }
+    var showTrial by remember { mutableStateOf(false) }
     fun set(on: Boolean) {
         HeyPhoneSetting.set(context, on)
-        onChange(on)
+        isOn = on
         HeyPhone.restart()
     }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) set(true) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Hey Phone", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Say \"Hey Phone\" while this app is open to open the assistant. It uses the phone's speech recognizer: what " +
-                    "you say while the app is open may be sent online. The phone may beep. Not during calls or music.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = isOn,
-            onCheckedChange = { on ->
-                if (on && !HeyPhone.isMicrophoneAllowed(context)) {
-                    askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    set(on)
+
+    SettingsPageFrame(SettingsPage.HEY_PHONE, onBack) {
+        SettingsGroup {
+            SettingsSwitchRow(
+                "Hey Phone",
+                "Say \"Hey Phone\" to open the assistant. What is said near the phone while it listens may be sent online. " +
+                    "It waits during calls, and during music unless the microphone is kept open",
+                isOn
+            ) { on ->
+                if (on && !HeyPhone.isMicrophoneAllowed(context)) askMicrophone.launch(Manifest.permission.RECORD_AUDIO) else set(on)
+            }
+            if (isOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SettingsDivider()
+                SettingsSwitchRow(
+                    "In other apps",
+                    if (inOtherApps && !isServiceActive) {
+                        "One more step: as the digital assistant app choose None (or another app), and then this app again"
+                    } else {
+                        "Also while this app is closed, screen on and unlocked. What is said near the phone then may be sent online. " +
+                            "Uses battery and data"
+                    },
+                    inOtherApps
+                ) { on ->
+                    HeyPhoneSetting.setInOtherApps(context, on)
+                    inOtherApps = on
+                    HeyPhone.restart()
+                    if (on && !isServiceActive) openAssistantSettings(context)
                 }
             }
-        )
-    }
-}
-
-/** "Hey Phone" while this app is closed or behind another one. Off until the user turns it on. */
-@Composable
-internal fun HeyPhoneInOtherAppsRow(isServiceActive: Boolean) {
-    val context = LocalContext.current
-    var isOn by remember { mutableStateOf(HeyPhoneSetting.isInOtherApps(context)) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Hey Phone in other apps", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                if (isOn && !isServiceActive) {
-                    "One more step: as the digital assistant app choose None (or another app), and then this app again."
-                } else {
-                    "Listens in every app while the screen is on and unlocked, also when this app is closed. What is said near " +
-                        "the phone then may be sent online. Uses battery and data."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
-        Switch(
-            checked = isOn,
-            onCheckedChange = { on ->
-                HeyPhoneSetting.setInOtherApps(context, on)
-                isOn = on
-                HeyPhone.restart()
-                if (on && !isServiceActive) openAssistantSettings(context)
+        if (isOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SettingsGroup("More options") {
+                SettingsSwitchRow(
+                    "Keep microphone open",
+                    (HeyPhone.steadyProblem?.takeIf { isSteady }?.let { "Not in use: $it Switch it off and on to try again.\n" } ?: "") +
+                        "The microphone stays open and the green dot stays on. Off: it goes on and off, and the phone may beep",
+                    isSteady
+                ) { on ->
+                    HeyPhoneSetting.setSteady(context, on)
+                    isSteady = on
+                    HeyPhone.onSteadySwitched()
+                }
+                if (isSteady && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        "Without internet",
+                        "Uses the recognizer on this phone, so nothing is sent online. If it cannot be used, the line above says so, and " +
+                            "what is said may be sent online again",
+                        isOnDevice
+                    ) { on ->
+                        HeyPhoneSetting.setOnDevice(context, on)
+                        isOnDevice = on
+                        HeyPhone.onSteadySwitched()
+                    }
+                }
+                SettingsDivider()
+                SettingsNavRow(
+                    "Test Hey Phone",
+                    "Say it 3 times, about 2 minutes. The recordings are not saved; the recognizer may send them online",
+                    { showTrial = true }
+                )
             }
-        )
-    }
-}
-
-/** One microphone that stays open, beside the way that works: the user can go back by switching it off. */
-@Composable
-internal fun HeyPhoneSteadyRows() {
-    val context = LocalContext.current
-    var isOn by remember { mutableStateOf(HeyPhoneSetting.isSteady(context)) }
-    var isOnDevice by remember { mutableStateOf(HeyPhoneSetting.isOnDevice(context)) }
-    SteadyRow(
-        title = "Keep microphone open (new)",
-        detail = (HeyPhone.steadyProblem?.takeIf { isOn }?.let { "Not in use: $it Switch it off and on to try again.\n" } ?: "") +
-            "The microphone stays open instead of going on and off; the green dot stays on. Everything said near the phone may " +
-            "be sent online. If Hey Phone does not work with it, switch it off.",
-        isOn = isOn,
-        onChange = { on ->
-            HeyPhoneSetting.setSteady(context, on)
-            isOn = on
-            HeyPhone.onSteadySwitched()
+            if (showTrial) HeyPhoneTrialDialog(onClose = { showTrial = false })
         }
-    )
-    if (isOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) SteadyRow(
-        title = "Without internet (new)",
-        detail = "Listens with the recognizer on this phone: what is said is not sent online while it is in use. If it cannot " +
-            "be used, the switch above says so, and the recognizer that may send it online is used again.",
-        isOn = isOnDevice,
-        onChange = { on ->
-            HeyPhoneSetting.setOnDevice(context, on)
-            isOnDevice = on
-            HeyPhone.onSteadySwitched()
-        }
-    )
-}
-
-@Composable
-private fun SteadyRow(title: String, detail: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = isOn, onCheckedChange = onChange)
     }
 }
 

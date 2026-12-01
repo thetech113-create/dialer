@@ -21,6 +21,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,6 +113,8 @@ fun OneUiCollapsingPage(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    navigation: (@Composable () -> Unit)? = null,
+    startCollapsed: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit
 ) {
@@ -121,7 +124,7 @@ fun OneUiCollapsingPage(
     val collapsedHeight: Dp = 56.dp
     val rangePx = with(LocalDensity.current) { (expandedHeight - collapsedHeight).toPx() }
     val currentRange by rememberUpdatedState(rangePx)
-    var collapsedPx by remember { mutableFloatStateOf(0f) }
+    var collapsedPx by rememberSaveable { mutableFloatStateOf(if (startCollapsed) rangePx else 0f) }
 
     val connection = remember {
         object : NestedScrollConnection {
@@ -195,9 +198,10 @@ fun OneUiCollapsingPage(
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(collapsedHeight)
-                    .padding(start = 20.dp, end = 8.dp),
+                    .padding(start = if (navigation != null) 8.dp else 20.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                navigation?.invoke()
                 Text(
                     text = title,
                     color = palette.textPrimary,

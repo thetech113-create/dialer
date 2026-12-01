@@ -19,6 +19,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -156,7 +159,7 @@ internal object HeyPhone {
     private var notBefore = 0L
 
     /** Why the steady microphone is not used although it is switched on; null = it is used. */
-    var steadyProblem: String? = null
+    var steadyProblem by mutableStateOf<String?>(null)
         private set
 
     /** For [activity]'s lifecycle: it listens while that screen is in front. */
