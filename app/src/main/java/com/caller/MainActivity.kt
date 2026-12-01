@@ -8831,6 +8831,7 @@ fun SettingsScreen(
     var isAssistantState by remember { mutableStateOf(isAssistantRoleHeld(context)) }
     var showAssistantNames by remember { mutableStateOf(false) }
     var isHeyPhoneState by remember { mutableStateOf(HeyPhoneSetting.isOn(context)) }
+    var showHeyPhoneTrial by remember { mutableStateOf(false) }
     var isHeyPhoneServiceState by remember { mutableStateOf(HeyPhoneService.isActive(context)) }
     var isCallScreeningState by remember { mutableStateOf(if (activity is MainActivity) activity.isCallScreeningRoleHeld() else false) }
     var hasOverlayState by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true) }
@@ -8963,6 +8964,16 @@ fun SettingsScreen(
 
                 if (isHeyPhoneState && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     HeyPhoneInOtherAppsRow(isServiceActive = isHeyPhoneServiceState)
+                }
+                if (isHeyPhoneState && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    SettingItemRow(
+                        title = "Test Hey Phone",
+                        subtitle = "Say it 3 times; takes about 2 minutes. The recordings are not saved; the recognizer may send them online",
+                        badgeText = "Test",
+                        badgeColor = MaterialTheme.colorScheme.primary,
+                        onClick = { showHeyPhoneTrial = true }
+                    )
+                    if (showHeyPhoneTrial) HeyPhoneTrialDialog(onClose = { showHeyPhoneTrial = false })
                 }
             }
         }
