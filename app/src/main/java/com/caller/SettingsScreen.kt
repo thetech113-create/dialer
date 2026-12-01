@@ -414,30 +414,22 @@ private fun UpdatePage(context: Context, activity: Activity, onBack: () -> Unit)
                     else -> Unit
                 }
 
-                if (hasDownloadedUpdate(context, currentDownloadState)) {
-                    Button(
-                        onClick = { AppUpdateManager.installDownloadedUpdate(context) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Install Downloaded Update Now")
-                    }
-                }
-
-                val updateBusy = currentDownloadState is AppUpdateManager.DownloadState.Checking ||
-                    currentDownloadState is AppUpdateManager.DownloadState.Downloading
+                // One button. A check with a downloaded file installs that file if it still is the newest release.
+                val button = updateButton(currentDownloadState, hasDownloadedUpdate(context, currentDownloadState))
+                val install = button == UpdateButton.INSTALL
                 Button(
                     onClick = { AppUpdateManager.checkForUpdate(activity, isManual = true) },
-                    enabled = !updateBusy,
+                    enabled = button != UpdateButton.CHECKING && button != UpdateButton.DOWNLOADING,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = if (install) ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)) else ButtonDefaults.buttonColors()
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        if (install) Icons.Default.Download else Icons.Default.Refresh,
+                        contentDescription = null, modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (currentDownloadState is AppUpdateManager.DownloadState.Checking) "Checking..." else "Check for Updates")
+                    Text(button.label)
                 }
             }
         }

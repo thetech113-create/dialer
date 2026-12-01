@@ -3,6 +3,7 @@ package com.caller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.File
 
 class UpdaterRulesTest {
     private val sha = "a".repeat(64)
@@ -251,5 +252,43 @@ class UpdaterRulesTest {
         assertEquals(listOf(8L, 10L, 46L), parseVersionParts(" 8.10.46 "))
         assertNull(parseVersionParts("8.10.x"))
         assertNull(parseVersionParts(""))
+    }
+
+    // The user's report 2026-12-01: after a download the installer opened and two buttons stood behind it.
+    @Test
+    fun thereIsOneUpdateButtonAndInstallTakesThePlaceOfCheck() {
+        val downloading = AppUpdateManager.DownloadState.Downloading(50, 5, 10)
+        assertEquals(UpdateButton.CHECK, updateButton(AppUpdateManager.DownloadState.Idle, downloaded = false))
+        assertEquals(UpdateButton.CHECK, updateButton(AppUpdateManager.DownloadState.UpToDate, downloaded = false))
+        assertEquals(UpdateButton.CHECK, updateButton(AppUpdateManager.DownloadState.Error("x"), downloaded = false))
+        assertEquals(UpdateButton.CHECKING, updateButton(AppUpdateManager.DownloadState.Checking, downloaded = false))
+        assertEquals(UpdateButton.DOWNLOADING, updateButton(downloading, downloaded = false))
+        assertEquals(
+            "the installer opens by itself: no Install button behind it",
+            UpdateButton.OPENING, updateButton(AppUpdateManager.DownloadState.OpeningInstaller, downloaded = true)
+        )
+        assertEquals(
+            "back without installing: Install instead of Check",
+            UpdateButton.INSTALL, updateButton(AppUpdateManager.DownloadState.Idle, downloaded = true)
+        )
+        assertEquals(UpdateButton.INSTALL, updateButton(AppUpdateManager.DownloadState.Error("x"), downloaded = true))
+        assertEquals("a tap on Install checks first", UpdateButton.CHECKING, updateButton(AppUpdateManager.DownloadState.Checking, downloaded = true))
+        assertEquals(UpdateButton.DOWNLOADING, updateButton(downloading, downloaded = true))
+    }
+
+    @Test
+    fun aDownloadedFileIsWrittenDownBeforeTheScreenIsTold() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "AppUpdateManager.kt").readText()
+        val download = code.substringAfter("private fun directDownloadInApp").substringBefore("private fun verifyApkIntegrity")
+        val written = download.indexOf(".putString(KEY_FILE_PATH, target.absolutePath)")
+        val told = download.indexOf("_downloadState.value = DownloadState.Idle")
+        assertEquals(true, written in 0 until told)
+        // Only the activity callback ends "Opening installer...": MainActivity asks checkAndInstallPending a second time
+        // in the same resume, which would end it while the installer is still on its way.
+        val resumed = code.substringAfter("override fun onActivityResumed").substringBefore("override fun onActivityPaused")
+        assertEquals(true, resumed.contains("DownloadState.OpeningInstaller"))
+        val pending = code.substringAfter("fun checkAndInstallPending").substringBefore("fun getDownloadedUpdateFile")
+        assertEquals(false, pending.contains("DownloadState.Idle"))
     }
 }

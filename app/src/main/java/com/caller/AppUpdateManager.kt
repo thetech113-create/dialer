@@ -83,7 +83,8 @@ object AppUpdateManager {
         /** A manual check found nothing newer than the installed version. */
         object UpToDate : DownloadState()
         data class Downloading(val progressPercent: Int, val downloadedBytes: Long, val totalBytes: Long) : DownloadState()
-        object Completed : DownloadState()
+        /** The system installer was just opened; ends when the app is in front again. */
+        object OpeningInstaller : DownloadState()
         data class Error(val message: String) : DownloadState()
     }
 
@@ -140,6 +141,8 @@ object AppUpdateManager {
 
                 override fun onActivityResumed(a: Activity) {
                     currentActivityRef = WeakReference(a)
+                    // Back from the installer without installing. Before checkAndInstallPending, which may open it again.
+                    if (_downloadState.value == DownloadState.OpeningInstaller) _downloadState.value = DownloadState.Idle
                     checkAndInstallPending(a)
                 }
 
@@ -491,16 +494,6 @@ object AppUpdateManager {
         return null
     }
 
-    fun installDownloadedUpdate(context: Context) {
-        if (isRepeatedTap()) return
-        val file = getDownloadedUpdateFile(context)
-        if (file != null) {
-            openInstaller(currentActivityRef?.get() ?: context, file)
-        } else {
-            toast(context, "No verified update file found")
-        }
-    }
-
     private fun directDownloadInApp(context: Context, release: Release, target: File) {
         if (!isDownloading.compareAndSet(false, true)) return
 
@@ -563,7 +556,6 @@ object AppUpdateManager {
                     return@launch
                 }
 
-                _downloadState.value = DownloadState.Completed
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(KEY_FILE_PATH, target.absolutePath)
                     .putLong(KEY_VERSION_CODE, release.versionCode)
@@ -581,6 +573,7 @@ object AppUpdateManager {
                     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putLong(KEY_PROMPTED_VERSION_CODE, release.versionCode)
                         .apply()
+                    _downloadState.value = DownloadState.Idle
                     openInstaller(launchContext, target)
                 }
             } catch (error: Exception) {
@@ -669,6 +662,7 @@ object AppUpdateManager {
 
     private fun openInstaller(context: Context, file: File) {
         if (installerRecentlyOpened()) return
+        _downloadState.value = DownloadState.OpeningInstaller
         try {
             val activeContext = currentActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
             val prefs = activeContext.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -724,6 +718,7 @@ object AppUpdateManager {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to open installer", e)
+            _downloadState.value = DownloadState.Idle
             toast(context, "Error opening installer: ${e.localizedMessage}")
         }
     }
@@ -782,6 +777,24 @@ object AppUpdateManager {
 }
 
 internal enum class PendingFileAction { INSTALL, DISCARD }
+
+/** The one button of the Software update page. */
+internal enum class UpdateButton(val label: String) {
+    CHECK("Check for Updates"),
+    CHECKING("Checking..."),
+    DOWNLOADING("Downloading..."),
+    OPENING("Opening installer..."),
+    INSTALL("Install Downloaded Update Now")
+}
+
+/** Install takes the place of Check when a [downloaded] update waits, but never behind an installer that is open. */
+internal fun updateButton(state: AppUpdateManager.DownloadState, downloaded: Boolean): UpdateButton = when {
+    state is AppUpdateManager.DownloadState.Checking -> UpdateButton.CHECKING
+    state is AppUpdateManager.DownloadState.Downloading -> UpdateButton.DOWNLOADING
+    state is AppUpdateManager.DownloadState.OpeningInstaller -> UpdateButton.OPENING
+    downloaded -> UpdateButton.INSTALL
+    else -> UpdateButton.CHECK
+}
 
 /**
  * What to do with a file that is already downloaded once the newest release is known. It is installed only when it IS

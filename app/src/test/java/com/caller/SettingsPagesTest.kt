@@ -42,7 +42,7 @@ class SettingsPagesTest {
             // assistant and Hey Phone
             "AssistantNamesDialog(onClose = { showNames", "HeyPhoneSetting.set(context",
             // update and logs
-            "AppUpdateManager.checkForUpdate(activity, isManual = true)", "AppUpdateManager.installDownloadedUpdate(",
+            "AppUpdateManager.checkForUpdate(activity, isManual = true)", "updateButton(currentDownloadState, ",
             "UltraForensicLogger.copyLogHistory(", "UltraForensicLogger.shareLogHistory(", "UltraForensicLogger.clearLogs("
         )
         for (option in options) assertEquals(option, 1, code.split(option).size - 1)
