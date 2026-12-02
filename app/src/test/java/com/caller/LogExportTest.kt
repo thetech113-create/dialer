@@ -49,8 +49,10 @@ class LogExportTest {
         val old = file("old", "11111\n22222\n33333\n")
         val text = export(listOf(old), emptyList(), maxBytes = 10L + 2L + 1024L)
         assertTrue(text.contains("33333\n"))
-        assertFalse(text.contains("222"))
-        assertFalse(text.contains("11111"))
+        // Only the log lines: the "--- file name ---" lines hold a random temp-file number, which can contain 222.
+        val logLines = text.lines().filterNot { it.startsWith("---") }.joinToString("\n")
+        assertFalse(logLines.contains("222"))
+        assertFalse(logLines.contains("11111"))
     }
 
     @Test

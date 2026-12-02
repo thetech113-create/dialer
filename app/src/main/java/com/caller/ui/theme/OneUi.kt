@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -92,16 +94,27 @@ fun oneUiColors(): OneUiPalette = if (isSystemInDarkTheme()) OneUi.Dark else One
  * Background for one row of a One UI card group: only the first row gets the top corners and only
  * the last row the bottom corners, so consecutive rows read as a single rounded card.
  */
-fun Modifier.oneUiGroupRow(isFirst: Boolean, isLast: Boolean, color: Color): Modifier {
+fun Modifier.oneUiGroupRow(isFirst: Boolean, isLast: Boolean, color: Color): Modifier =
+    this.background(color, oneUiGroupRowShape(isFirst, isLast))
+
+/** The shape of one row of a One UI card group (see [oneUiGroupRow]). */
+fun oneUiGroupRowShape(isFirst: Boolean, isLast: Boolean): Shape {
     val r = OneUi.CardRadius
-    val shape = RoundedCornerShape(
+    return RoundedCornerShape(
         topStart = if (isFirst) r else 0.dp,
         topEnd = if (isFirst) r else 0.dp,
         bottomStart = if (isLast) r else 0.dp,
         bottomEnd = if (isLast) r else 0.dp
     )
-    return this.background(color, shape)
 }
+
+/** The thin line between two rows of a card group, drawn at the top of the lower row from [start] to [end] inset. */
+fun Modifier.oneUiRowDivider(show: Boolean, start: Dp, end: Dp, color: Color): Modifier =
+    if (!show) this else drawWithContent {
+        drawContent()
+        val y = 0.5.dp.toPx()
+        drawLine(color, Offset(start.toPx(), y), Offset(size.width - end.toPx(), y), strokeWidth = 1.dp.toPx())
+    }
 
 /**
  * One UI page: a large centered title (with optional subtitle) that shrinks into a small toolbar

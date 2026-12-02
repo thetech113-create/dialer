@@ -196,20 +196,24 @@ internal fun SettingsPageFrame(
 internal fun SettingsGroup(heading: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val palette = oneUiColors()
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (heading != null) {
-            Text(
-                heading,
-                color = palette.textSecondary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 14.dp, bottom = 6.dp, top = 4.dp).semantics { heading() }
-            )
-        }
+        if (heading != null) SettingsGroupHeading(heading)
         Column(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(OneUi.CardRadius)).background(palette.card),
             content = content
         )
     }
+}
+
+/** The small grey title above a group; also used above the groups of the Recents and Contacts lists. */
+@Composable
+internal fun SettingsGroupHeading(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = oneUiColors().textSecondary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.padding(start = 14.dp, bottom = 6.dp, top = 4.dp).semantics { heading() }
+    )
 }
 
 @Composable

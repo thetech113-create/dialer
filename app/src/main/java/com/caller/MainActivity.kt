@@ -207,6 +207,8 @@ import com.caller.ui.theme.OneUiBottomTabs
 import com.caller.ui.theme.OneUiCollapsingPage
 import com.caller.ui.theme.oneUiColors
 import com.caller.ui.theme.oneUiGroupRow
+import com.caller.ui.theme.oneUiGroupRowShape
+import com.caller.ui.theme.oneUiRowDivider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -4485,13 +4487,7 @@ class MainActivity : ComponentActivity() {
                                         contentPadding = PaddingValues(bottom = 32.dp)
                                     ) {
                                         item("profile_header") {
-                                            Text(
-                                                text = "My profile",
-                                                modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
-                                                color = contactSecondaryTextColor,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                            SettingsGroupHeading("My profile")
                                         }
 
                                         item("profile_card") {
@@ -4499,9 +4495,9 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(end = 2.dp, bottom = 18.dp)
-                                                    .clip(RoundedCornerShape(30.dp))
+                                                    .clip(RoundedCornerShape(OneUi.CardRadius))
                                                     .clickable { onTabSelected(TAB_PROFILE) },
-                                                shape = RoundedCornerShape(30.dp),
+                                                shape = RoundedCornerShape(OneUi.CardRadius),
                                                 color = contactCardColor
                                             ) {
                                                 Row(
@@ -4543,24 +4539,12 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         item("contacts_list_header") {
-                                            Text(
-                                                text = if (contactSearchQuery.isBlank()) "All contacts" else "Search results",
-                                                modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
-                                                color = contactSecondaryTextColor,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                            SettingsGroupHeading(if (contactSearchQuery.isBlank()) "All contacts" else "Search results")
                                         }
 
                                         if (favoriteContacts.isNotEmpty()) {
                                             item("favorite_contacts_header") {
-                                                Text(
-                                                    text = "Favorites",
-                                                    modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
-                                                    color = contactSecondaryTextColor,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                                SettingsGroupHeading("Favorites")
                                             }
 
                                             itemsIndexed(items = favoriteContacts, key = { _, entry -> "favorite_${entry.displayKey}" }) { index, entry ->
@@ -4626,19 +4610,7 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             groupedContacts.forEach { (initial, contactsInGroup) ->
                                                 stickyHeader {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .background(Color.Transparent)
-                                                            .padding(start = 8.dp, top = 8.dp, bottom = 6.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = initial.toString(),
-                                                            color = contactSecondaryTextColor,
-                                                            style = MaterialTheme.typography.titleMedium,
-                                                            fontWeight = FontWeight.Black
-                                                        )
-                                                    }
+                                                    SettingsGroupHeading(initial.toString(), Modifier.padding(top = 10.dp))
                                                 }
 
                                                 itemsIndexed(items = contactsInGroup, key = { _, entry -> entry.displayKey }) { index, entry ->
@@ -5973,13 +5945,11 @@ class MainActivity : ComponentActivity() {
             onSwipeDelete = onDelete,
             modifier = Modifier.fillMaxWidth(),
             shape = itemShape,
-            backgroundPadding = PaddingValues(start = 0.dp, end = 2.dp, top = 1.dp, bottom = 1.dp)
+            backgroundPadding = PaddingValues(end = 2.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(end = 2.dp).background(contactCardColor, itemShape)) {
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 0.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     shape = itemShape,
                     color = contactCardColor
                 ) {
@@ -6163,11 +6133,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(end = 2.dp).background(contactCardColor, itemShape)) {
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 0.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
+                modifier = Modifier.fillMaxWidth(),
                 shape = itemShape,
                 color = contactCardColor
             ) {
@@ -6719,17 +6687,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun RecentSectionLabel(text: String) {
-        val isDarkRecentTheme = isSystemInDarkTheme()
-        val sectionLabelColor = if (isDarkRecentTheme) Color.White.copy(alpha = 0.74f) else Color(0xFF667085)
-        Text(
-            text = text,
-            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 10.dp),
-            color = sectionLabelColor,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold
-        )
-    }
+    private fun RecentSectionLabel(text: String) = SettingsGroupHeading(text, Modifier.padding(top = 10.dp))
 
     @Composable
     private fun RecentEmptyState(
@@ -6898,9 +6856,9 @@ class MainActivity : ComponentActivity() {
             modifier = modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 18.dp,
+                start = 12.dp,
+                end = 12.dp,
+                top = 8.dp,
                 bottom = 24.dp
             )
         ) {
@@ -7081,19 +7039,22 @@ class MainActivity : ComponentActivity() {
                         groups.forEach { add(RecentListEntry.Call(it)) }
                     }
                 }
-                items(
+                itemsIndexed(
                     items = recentListEntries,
-                    key = { entry ->
+                    key = { _, entry ->
                         when (entry) {
                             is RecentListEntry.Header -> entry.key
                             is RecentListEntry.Call -> entry.group.groupKey
                         }
                     }
-                ) { entry ->
+                ) { index, entry ->
                     if (entry is RecentListEntry.Header) {
                         RecentSectionLabel(entry.title)
-                        return@items
+                        return@itemsIndexed
                     }
+                    // The Settings look (2026-12-02): the rows of a section are one rounded card with thin lines.
+                    val isFirstInSection = index == 0 || recentListEntries[index - 1] is RecentListEntry.Header
+                    val isLastInSection = index == recentListEntries.lastIndex || recentListEntries[index + 1] is RecentListEntry.Header
                     val groupedCall = (entry as RecentListEntry.Call).group
                     val groupKey = groupedCall.groupKey
                     val rowBucket = groupedCallsByKey[groupKey] ?: groupedCall
@@ -7123,7 +7084,7 @@ class MainActivity : ComponentActivity() {
                             else -> base
                         }
                     }
-                    val cardShape = RoundedCornerShape(28.dp)
+                    val cardShape = oneUiGroupRowShape(isFirstInSection, isLastInSection)
                     val canExpandHistory = bucketSize > 1
                     val showAllHistory = expandedHistoryByGroup[groupKey] == true
                     val showExpandedHistory = canExpandHistory && showAllHistory
@@ -7141,20 +7102,20 @@ class MainActivity : ComponentActivity() {
                         onSwipeDelete = { deleteRecentIfOwn(rowBucket, onDeleteRecentCall) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = cardShape,
-                        backgroundPadding = PaddingValues(vertical = 4.dp)
+                        backgroundPadding = PaddingValues(0.dp)
                     ) {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp)
                                 .clip(cardShape),
                             shape = cardShape,
-                            color = Color.Transparent
+                            color = oneUiColors().card
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                                    .oneUiRowDivider(!isFirstInSection, start = 86.dp, end = 18.dp, color = oneUiColors().divider)
+                                    .padding(horizontal = 18.dp, vertical = 12.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
