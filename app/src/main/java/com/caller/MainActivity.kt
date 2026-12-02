@@ -768,6 +768,30 @@ internal fun buildRecentCallsSnapshot(context: Context, contacts: List<Contact>)
         Log.e(P2P_FORENSIC_TAG, "recent_calls_query_failed", e)
     }
 
+    // A call that just ended shows at once from the app's own data, until Android's call log has its own row for it
+    // (the user's idea, 2026-12-02). Android's row always takes over, so a call is never shown twice.
+    val loggedRows = callRows.toList()
+    JustEndedCalls.notLoggedYet(System.currentTimeMillis()) { ended ->
+        val key = buildRecentCallerGroupKey(ended.number)
+        loggedRows.any { isSameCallStart(ended.startedAtMs, it.timestamp) && buildRecentCallerGroupKey(it.phoneNumber) == key }
+    }.forEach { ended ->
+        callRows.add(
+            RecentCallRow(
+                id = "",
+                cachedName = "Unknown",
+                phoneNumber = ended.number,
+                timestamp = ended.startedAtMs,
+                callType = ended.callType,
+                duration = ended.durationSec,
+                phoneAccountId = ended.accountId,
+                phoneAccountComponentName = ended.accountComponent,
+                isTollFree = !isNumberVideoCallCapable(ended.number)
+            )
+        )
+        Log.w(P2P_FORENSIC_TAG, "recent_calls_just_ended action=shown_before_android startedAt=${ended.startedAtMs}")
+    }
+    callRows.sortByDescending { it.timestamp }
+
     val installTime = dpsPrefs.getLong("app_install_time", System.currentTimeMillis())
     if (installTime == 0L) {
         dpsPrefs.edit().putLong("app_install_time", System.currentTimeMillis()).apply()
@@ -1011,7 +1035,8 @@ class MainActivity : ComponentActivity() {
                 }
                 "FINISH_CALL_ACTIVITY" -> {
                     uiState = uiState.copy(callState = CallState())
-                    refreshRecentCalls(withDelay = true)
+                    // No wait for Android's call log: the call that just ended is shown from JustEndedCalls until it has it.
+                    refreshRecentCalls(withDelay = false)
                     return
                 }
                 P2P_CACHE_UPDATED_ACTION -> {
@@ -3774,7 +3799,7 @@ class MainActivity : ComponentActivity() {
                         recentDialpadVisible = false,
                         recentDialpadDigits = ""
                     )
-                    refreshRecentCalls(withDelay = true)
+                    refreshRecentCalls(withDelay = false)
                 }
                 POWER_END_RECOVERY_ACTION -> {
                     val recoveryNumber = intent.getStringExtra(POWER_END_RECOVERY_PHONE_EXTRA).orEmpty()

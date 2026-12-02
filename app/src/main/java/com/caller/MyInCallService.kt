@@ -3654,10 +3654,27 @@ class MyInCallService : InCallService() {
                     runCatching { AccountDeviceHistoryManager.syncAccountNow(this, showToast = false) }
                     // Data only: refresh the persisted Recents cache once Android has logged the call. No UI/navigation.
                     runCatching {
-                        val callStartedAtMs = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) call.details?.creationTimeMillis else null)
+                        val knownStartMs = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) call.details?.creationTimeMillis else null)
                             ?.takeIf { it > 0L }
                             ?: call.details?.connectTimeMillis?.takeIf { it > 0L }
-                            ?: (System.currentTimeMillis() - 60_000L)
+                        val callStartedAtMs = knownStartMs ?: (System.currentTimeMillis() - 60_000L)
+                        // Recents shows the call at once from this, until Android's call log has its own row (2026-12-02).
+                        val connectedAtMs = call.details?.connectTimeMillis?.takeIf { it > 0L }
+                        val endedType = endedCallType(direction, connected = connectedAtMs != null)
+                        if (knownStartMs != null && endedType != null && phoneNumber.isNotBlank()) {
+                            val nowMs = System.currentTimeMillis()
+                            JustEndedCalls.add(
+                                EndedCall(
+                                    number = phoneNumber,
+                                    startedAtMs = knownStartMs,
+                                    callType = endedType,
+                                    durationSec = connectedAtMs?.let { ((nowMs - it) / 1000L).coerceAtLeast(0L) } ?: 0L,
+                                    accountId = call.details?.accountHandle?.id,
+                                    accountComponent = call.details?.accountHandle?.componentName?.flattenToString(),
+                                    endedAtMs = nowMs
+                                )
+                            )
+                        }
                         RecentsBackgroundSync.schedule(this, callStartedAtMs, "onCallRemoved")
                     }
                     if (lastTerminalUiSnapshot?.primaryCallId != callId) {
