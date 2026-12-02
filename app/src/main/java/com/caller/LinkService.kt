@@ -1,5 +1,6 @@
 package com.caller
 
+import android.util.Log
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -121,6 +122,8 @@ class LinkService : Service(), LinkServer.Listener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every step of the PC link is in the problem-report log (user report 2026-12-02: it left no trace).
+        Log.w(P2P_FORENSIC_TAG, "pc_link start_command action=${intent?.action} serverRunning=${server != null}")
         if (!enterForeground()) {
             stopSelf()
             return START_NOT_STICKY
@@ -150,7 +153,8 @@ class LinkService : Service(), LinkServer.Listener {
                     plain or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
                 )
                 return true
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
+                Log.w(P2P_FORENSIC_TAG, "pc_link foreground_microphone_refused error=${e.javaClass.simpleName}: ${e.message}")
             }
         }
         return try {
@@ -158,11 +162,13 @@ class LinkService : Service(), LinkServer.Listener {
             true
         } catch (e: RuntimeException) {
             LinkState.error = "Android did not allow the link to start: ${e.message}"
+            Log.e(P2P_FORENSIC_TAG, "pc_link foreground_refused error=${e.javaClass.simpleName}: ${e.message}")
             false
         }
     }
 
     override fun onDestroy() {
+        Log.w(P2P_FORENSIC_TAG, "pc_link stopped wasServing=${server != null}")
         callAudio.stop()
         if (receiversRegistered) {
             try {
@@ -193,9 +199,11 @@ class LinkService : Service(), LinkServer.Listener {
             created.start()
         } catch (e: IOException) {
             LinkState.error = "Could not open port ${Proto.TCP_PORT}: ${e.message}"
+            Log.e(P2P_FORENSIC_TAG, "pc_link port_failed port=${Proto.TCP_PORT} error=${e.javaClass.simpleName}: ${e.message}")
             stopSelf()
             return
         }
+        Log.w(P2P_FORENSIC_TAG, "pc_link server_started port=${Proto.TCP_PORT}")
         server = created
         LinkState.server = created
         LinkState.running = true

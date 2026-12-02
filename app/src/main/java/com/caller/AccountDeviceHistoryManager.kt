@@ -2888,12 +2888,27 @@ fun PcLinkSettings() {
             },
             LinkState.running
         ) { start ->
+            Log.w(P2P_FORENSIC_TAG, "pc_link switch_tapped on=$start running=${LinkState.running}")
             linkPrefs.autoStart = start
             if (start) {
+                // A new try starts without the reason of an earlier failure.
+                LinkState.error = null
                 LinkService.start(context)
             } else {
                 LinkService.stop(context)
             }
+        }
+        // Why the link did not start (Android refused it, or its port could not be opened): until 2026-12-02 this was
+        // kept in LinkState.error but never shown, and the switch only flipped back.
+        val linkError = LinkState.error
+        if (!LinkState.running && linkError != null) {
+            Text(
+                text = linkError,
+                color = Color(0xFFE5484D),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+            )
         }
     }
 
