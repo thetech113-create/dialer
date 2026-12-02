@@ -129,6 +129,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
         )
 
 private const val OPEN_UI_AFTER_ANSWER_EXTRA = "OPEN_UI_AFTER_ANSWER_EXTRA"
+// How often a live call with an unsaved number asks whether it was saved meanwhile.
+private const val SAVED_CONTACT_RECHECK_MS = 5_000L
 
 /**
  * Whether the disconnected call's async cleanup may tear the service down (drop foreground, stop self,
@@ -788,6 +790,10 @@ class MyInCallService : InCallService() {
             private val callTimerStates = java.util.concurrent.ConcurrentHashMap<String, CallTimerState>()
             private val callTimerKeyAliases = java.util.concurrent.ConcurrentHashMap<String, String>()
             private val callDisplayResolutionCache = java.util.concurrent.ConcurrentHashMap<String, CallerDisplayResolution>()
+            // Whether a call's unsaved number has been saved meanwhile is asked on this thread, not on the main thread,
+            // and at most every SAVED_CONTACT_RECHECK_MS per call (code check 2026-12-02: it ran on every call event).
+            private val savedContactRecheck = java.util.concurrent.Executors.newSingleThreadExecutor()
+            private val savedContactRecheckAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
             private val missedNotificationTracker = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
             // Calls that already showed our "Call not sent" message, so it is shown at most once per call.
             private val callNotSentTracker = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -1169,8 +1175,38 @@ class MyInCallService : InCallService() {
                 )
             }
 
+            /**
+             * Whether the unsaved number of a live call was saved meanwhile (the old inline check on every call event).
+             * Asked on [savedContactRecheck]; when a name is found, the cache is upgraded on the main thread and the
+             * call screen is refreshed, as long as the call is still there.
+             */
+            private fun recheckSavedContactInBackground(callKey: String, rawNumber: String) {
+                val now = SystemClock.elapsedRealtime()
+                val last = savedContactRecheckAt[callKey]
+                if (last != null && now - last < SAVED_CONTACT_RECHECK_MS) return
+                savedContactRecheckAt[callKey] = now
+                savedContactRecheck.execute {
+                    val fetchedName = runCatching { getContactName(rawNumber) }.getOrNull() ?: return@execute
+                    if (!isUsableResolvedName(fetchedName, rawNumber)) return@execute
+                    val fetchedPhotoUri = runCatching { getContactPhotoUri(rawNumber) }.getOrNull()
+                    Handler(Looper.getMainLooper()).post {
+                        val cached = callDisplayResolutionCache[callKey] ?: return@post
+                        if (cached.source == "saved_contact") return@post
+                        callDisplayResolutionCache[callKey] = CallerDisplayResolution(fetchedName, "saved_contact", fetchedPhotoUri)
+                        logCallerDisplayResolution(
+                            event = "upgrade_saved_contact",
+                            callKey = callKey,
+                            rawNumber = rawNumber,
+                            extra = "source=background_recheck winner=saved_contact name=${maskP2PDisplayValueForLog(fetchedName)}"
+                        )
+                        forceUpdateUI()
+                    }
+                }
+            }
+
             private fun clearCallDisplayResolution(call: Call?, rawNumber: String, reason: String) {
                 val callKey = buildCallResolutionKey(call, rawNumber)
+                savedContactRecheckAt.remove(callKey)
                 if (callDisplayResolutionCache.remove(callKey) != null) {
                     logCallerDisplayResolution(
                         event = "clear",
@@ -1412,21 +1448,7 @@ class MyInCallService : InCallService() {
                 val rawNumber = call.details?.handle?.schemeSpecificPart.orEmpty()
                 val callKey = buildCallResolutionKey(call, rawNumber)
                 callDisplayResolutionCache[callKey]?.let { cached ->
-                    if (cached.source != "saved_contact" && rawNumber.isNotEmpty()) {
-                        val fetchedName = getContactName(rawNumber)
-                        if (isUsableResolvedName(fetchedName, rawNumber)) {
-                            val fetchedPhotoUri = getContactPhotoUri(rawNumber)
-                            val upgraded = CallerDisplayResolution(fetchedName, "saved_contact", fetchedPhotoUri)
-                            callDisplayResolutionCache[callKey] = upgraded
-                            logCallerDisplayResolution(
-                                event = "upgrade_saved_contact",
-                                callKey = callKey,
-                                rawNumber = rawNumber,
-                                extra = "source=$source winner=saved_contact name=${maskP2PDisplayValueForLog(fetchedName)}"
-                            )
-                            return rawNumber to fetchedName
-                        }
-                    }
+                    if (cached.source != "saved_contact" && rawNumber.isNotEmpty()) recheckSavedContactInBackground(callKey, rawNumber)
                     logCallerDisplayResolution(
                         event = "reuse",
                         callKey = callKey,

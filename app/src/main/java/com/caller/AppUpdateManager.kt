@@ -98,6 +98,7 @@ object AppUpdateManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isDownloading = AtomicBoolean(false)
     private val isChecking = AtomicBoolean(false)
+    private val isCheckingPending = AtomicBoolean(false)
     @Volatile private var lastTapAtMs = 0L
     @Volatile private var lastInstallerOpenAtMs = 0L
     // The last file that passed every check as it is on disk (path, size, time, versions): it is not hashed again.
@@ -215,12 +216,14 @@ object AppUpdateManager {
         }
 
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val pending = getDownloadedUpdateFile(appContext)
-        val pendingCode = prefs.getLong(KEY_VERSION_CODE, -1L)
         val checkDue = isManual || System.currentTimeMillis() - prefs.getLong(KEY_LAST_CHECK, 0L) >= CHECK_INTERVAL_MS
         if (!checkDue) {
-            // No check is due yet, so a file that is already downloaded is still offered.
-            if (pending != null) promptPendingInstall(activity, pending, isManual = false)
+            // No check is due yet, so a file that is already downloaded is still offered. It is checked byte by byte,
+            // so not on the main thread (code check 2026-12-02).
+            scope.launch {
+                val pending = getDownloadedUpdateFile(appContext) ?: return@launch
+                withContext(Dispatchers.Main) { promptPendingInstall(activity, pending, isManual = false) }
+            }
             return
         }
         if (!isChecking.compareAndSet(false, true)) return
@@ -235,6 +238,9 @@ object AppUpdateManager {
 
         scope.launch {
             try {
+                // A file already on disk, checked byte by byte here rather than on the main thread.
+                val pending = getDownloadedUpdateFile(appContext)
+                val pendingCode = prefs.getLong(KEY_VERSION_CODE, -1L)
                 val result = runCatching {
                     latestRelease(repository, installedPackageInfo(appContext).versionName.orEmpty(), installedVersionCode(appContext))
                 }
@@ -464,11 +470,27 @@ object AppUpdateManager {
     fun checkAndInstallPending(activity: Activity) {
         currentActivityRef = WeakReference(activity)
         val appContext = activity.applicationContext
-        deleteInstalledUpdateIfSafe(appContext)
+        // The downloaded file is checked byte by byte (checksum, APK): not on the main thread, where it made the app
+        // stutter each time it came to the front with an update waiting (code check 2026-12-02). One check at a time.
+        if (!isCheckingPending.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                deleteInstalledUpdateIfSafe(appContext)
+                val file = getDownloadedUpdateFile(appContext) ?: return@launch
+                withContext(Dispatchers.Main) {
+                    val shown = currentActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return@withContext
+                    offerPendingInstall(shown, file)
+                }
+            } finally {
+                isCheckingPending.set(false)
+            }
+        }
+    }
 
-        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** What [checkAndInstallPending] does with a checked file; it may open Settings or the installer, so on the main thread. */
+    private fun offerPendingInstall(activity: Activity, file: File) {
+        val prefs = activity.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val awaitingPermission = prefs.getBoolean(KEY_AWAITING_INSTALL_PERMISSION, false)
-        val file = getDownloadedUpdateFile(appContext) ?: return
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
             // Only open Settings automatically if we haven't already sent the user there
