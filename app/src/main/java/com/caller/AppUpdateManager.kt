@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +76,9 @@ object AppUpdateManager {
     private const val INSTALLER_REOPEN_GUARD_MS = 3000L
     private const val MAX_RELEASE_PAGES = 20
     private const val MANIFEST_ASSET = "update.json"
+    // How often and how far apart the API is asked again while git's tag list already shows a newer release (about 30 s).
+    private const val CATCH_UP_TRIES = 10
+    private const val CATCH_UP_WAIT_MS = 3000L
 
     sealed class DownloadState {
         object Idle : DownloadState()
@@ -323,7 +327,16 @@ object AppUpdateManager {
      */
     private suspend fun latestRelease(repository: String, installedVersionName: String, installedVersionCode: Long): Release? {
         require(repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "Invalid GitHub repository: $repository" }
-        val release = getJson("https://api.github.com/repos/$repository/releases/latest")
+        var release = getJson("https://api.github.com/repos/$repository/releases/latest")
+        // GitHub's API shows a new release 15 to 20 s after it is published, its git tag list within about 2 s (timed
+        // at 8.10.150 and 8.10.151; user report 2026-12-02). While the tag list is ahead, the API is asked again.
+        val tagged = newestVersionTag(gitTagList(repository), release.optString("tag_name"))
+        var tries = 0
+        while (tries < CATCH_UP_TRIES && isAhead(tagged, release.optString("tag_name"))) {
+            delay(CATCH_UP_WAIT_MS)
+            tries++
+            release = getJson("https://api.github.com/repos/$repository/releases/latest")
+        }
         val tag = release.optString("tag_name").removePrefix("v").trim()
         val newest = parseVersionParts(tag)
         val installed = parseVersionParts(installedVersionName)
@@ -408,6 +421,14 @@ object AppUpdateManager {
     private fun getJson(url: String): JSONObject = JSONObject(getBody(url))
 
     private fun getJsonArray(url: String): JSONArray = JSONArray(getBody(url))
+
+    /** The git tag list of the repository (git's own "info/refs" answer, never kept by GitHub), or "" when not read. */
+    private fun gitTagList(repository: String): String = runCatching {
+        val request = Request.Builder().url("https://github.com/$repository.git/info/refs?service=git-upload-pack")
+            .header("User-Agent", "Caller-Android-Updater")
+            .build()
+        http.newCall(request).execute().use { response -> if (response.isSuccessful) response.body?.string().orEmpty() else "" }
+    }.getOrDefault("")
 
     private fun getBody(url: String): String {
         val request = Request.Builder().url(url)
@@ -807,6 +828,25 @@ internal fun pendingFileAction(pendingVersionCode: Long, newestVersionCode: Long
 
 /** True when [nowMs] is within [windowMs] after [lastMs]: the same tap or action repeated. */
 internal fun isDuplicateTap(nowMs: Long, lastMs: Long, windowMs: Long): Boolean = nowMs - lastMs in 0 until windowMs
+
+/**
+ * The highest version tag ("v8.10.151") in git's tag list, or null. Only tags with as many numbers as [like] (the API's
+ * latest release) count: the repository also has old tags such as v117 and v8.8 with no release. Peeled lines ("^{}")
+ * and other tags are skipped.
+ */
+internal fun newestVersionTag(refs: String, like: String): String? {
+    val size = parseVersionParts(like)?.size ?: return null
+    return Regex("refs/tags/(v?\\d+(?:\\.\\d+)*)\n").findAll(refs).map { it.groupValues[1] }
+        .filter { parseVersionParts(it)?.size == size }
+        .maxWithOrNull { a, b -> compareVersionParts(parseVersionParts(a)!!, parseVersionParts(b)!!) }
+}
+
+/** True when git's tag list names a newer version than the API's latest release: the API has not caught up yet. */
+internal fun isAhead(tagged: String?, apiLatest: String): Boolean {
+    val ahead = tagged?.let(::parseVersionParts) ?: return false
+    val latest = parseVersionParts(apiLatest) ?: return false
+    return compareVersionParts(ahead, latest) > 0
+}
 
 /** "v8.10.46" -> [8, 10, 46]; null when the text is not a dotted number. */
 internal fun parseVersionParts(text: String): List<Long>? {

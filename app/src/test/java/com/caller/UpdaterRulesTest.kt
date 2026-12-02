@@ -8,6 +8,28 @@ import java.io.File
 class UpdaterRulesTest {
     private val sha = "a".repeat(64)
 
+    // The user's report 2026-12-02: right after a release the check said "latest version". Timed at 8.10.150 and
+    // 8.10.151: GitHub's API showed the release after 15-20 s, its git tag list after about 2 s.
+    @Test
+    fun theNewestTagIsReadFromGitsTagList() {
+        val refs = "003fabc refs/heads/main\n0041abc refs/tags/v8.10.9\n0042abc refs/tags/v8.10.10\n" +
+            "0045abc refs/tags/v8.10.10^{}\n0040abc refs/tags/test-build\n003cabc refs/tags/v117\n003cabc refs/tags/v8.8\n0000"
+        // The repository really has v117 and v8.8 (old tags, no release): only tags shaped like the latest release count.
+        assertEquals("8.10.10 is newer than 8.10.9; peeled and other tags are skipped", "v8.10.10", newestVersionTag(refs, "v8.10.9"))
+        assertNull(newestVersionTag("", "v8.10.9"))
+        assertNull(newestVersionTag("0040abc refs/tags/test-build\n", "v8.10.9"))
+        assertNull("no latest release to compare with", newestVersionTag(refs, "not-a-version"))
+    }
+
+    @Test
+    fun theApiIsAskedAgainOnlyWhileTheTagListIsAhead() {
+        assertEquals(true, isAhead("v8.10.152", "v8.10.151"))
+        assertEquals(false, isAhead("v8.10.151", "v8.10.151"))
+        assertEquals(false, isAhead("v8.10.150", "v8.10.151"))
+        assertEquals("no tag list: nothing to wait for", false, isAhead(null, "v8.10.151"))
+        assertEquals(false, isAhead("v8.10.152", "not-a-version"))
+    }
+
     @Test
     fun versionsAreComparedAsNumbersNotText() {
         // 8.10.9 is older than 8.10.44, and 8.9.9 older than 8.10.9.
