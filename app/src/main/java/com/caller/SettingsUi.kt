@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -155,12 +156,25 @@ internal fun SettingsMainList(summary: SettingsSummary, onOpen: (SettingsPage) -
 
 /** A page: One UI's large title (small on the inner pages until pulled down), and [content] in a scrolling column. */
 @Composable
-internal fun SettingsPageFrame(page: SettingsPage, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPageFrame(page: SettingsPage, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) =
+    SettingsPageFrame(page.title, onBack, content = content)
+
+/** The same page for a tab of its own (Profile, Voicemail): [subtitle] under the large title, [actions] in the toolbar. */
+@Composable
+internal fun SettingsPageFrame(
+    title: String,
+    onBack: (() -> Unit)?,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
     val palette = oneUiColors()
     OneUiCollapsingPage(
-        title = page.title,
-        modifier = Modifier.semantics { paneTitle = page.title },
+        title = title,
+        modifier = Modifier.semantics { paneTitle = title },
+        subtitle = subtitle,
         startCollapsed = onBack != null,
+        actions = actions,
         navigation = onBack?.let { back ->
             {
                 IconButton(onClick = back) {

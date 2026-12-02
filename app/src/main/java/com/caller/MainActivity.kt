@@ -8074,205 +8074,114 @@ class MainActivity : ComponentActivity() {
             myName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "P"
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
+        // The Settings look (2026-12-02): the large title, then the picture and name, then rounded groups.
+        val palette = oneUiColors()
+        val savedName = prefs.getString("my_name", "").orEmpty()
+        val blockedCount = remember(showBlockedNumbersDialog) { getBlockedPhoneNumbers().size }
+        SettingsPageFrame("Profile", onBack = null, subtitle = if (savedName.isNotBlank()) "Caller ID is on" else "Set your name") {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Box(
+                    modifier = Modifier.size(88.dp).clip(CircleShape).background(OneUi.Blue),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = initialLetter, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
+                }
                 Text(
-                    text = initialLetter,
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    text = savedName.ifBlank { "No name set" },
+                    color = palette.textPrimary,
+                    fontSize = 22.sp,
+                    modifier = Modifier.padding(top = 12.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = if (myName.isNotBlank()) myName else "My Caller Profile",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Surface(
-                shape = RoundedCornerShape(100.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            ) {
-                Text(
-                    text = if (myName.isNotBlank()) "Caller ID Active" else "Setup Required",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
 
             if (isEditing) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = "Edit Caller Name",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
+                SettingsGroup("Your name") {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                         OutlinedTextField(
                             value = myName,
                             onValueChange = { myName = it },
-                            label = { Text("Your Display Name") },
+                            label = { Text("Your name") },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = {
-                                tempName = myName.trim()
-                                val currentName = prefs.getString("my_name", "") ?: ""
-                                if (tempName == currentName) {
-                                    Toast.makeText(context, "No changes detected", Toast.LENGTH_SHORT).show()
-                                    return@Button
-                                }
-                                if (currentName.isEmpty()) {
-                                    prefs.edit().putString("my_name", tempName).commit()
-                                    saveP2PBackupFile(context)
-                                    isEditing = false
-                                    Toast.makeText(context, "Profile Saved Locally!", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    showConfirmDialog = true
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            enabled = myName.trim().isNotEmpty()
+                        Text(
+                            text = "Shown, encrypted, to people you call who use this app",
+                            color = palette.textSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Save Changes", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (!prefs.getString("my_name", "").isNullOrEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(
-                                onClick = { isEditing = false; myName = prefs.getString("my_name", "") ?: "" },
-                                modifier = Modifier.fillMaxWidth()
+                            if (savedName.isNotEmpty()) {
+                                TextButton(onClick = { isEditing = false; myName = savedName }) { Text("Cancel") }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Button(
+                                onClick = {
+                                    tempName = myName.trim()
+                                    val currentName = prefs.getString("my_name", "") ?: ""
+                                    if (tempName == currentName) {
+                                        Toast.makeText(context, "No changes detected", Toast.LENGTH_SHORT).show()
+                                        return@Button
+                                    }
+                                    if (currentName.isEmpty()) {
+                                        prefs.edit().putString("my_name", tempName).commit()
+                                        saveP2PBackupFile(context)
+                                        isEditing = false
+                                        Toast.makeText(context, "Profile Saved Locally!", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        showConfirmDialog = true
+                                    }
+                                },
+                                shape = RoundedCornerShape(50),
+                                enabled = myName.trim().isNotEmpty()
                             ) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.error)
+                                Text("Save")
                             }
                         }
                     }
                 }
             } else {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp).fillMaxWidth()) {
-                        Text(
-                            text = "Caller ID Information",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = myName.ifBlank { "No name set" },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "This name is shared over encrypted P2P when calling other users.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { isEditing = true },
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Edit Name", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { restorePickerLauncher.launch(arrayOf("text/plain")) },
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Restore", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
-                    }
+                SettingsGroup("Caller ID") {
+                    SettingsNavRow(
+                        "Your name",
+                        "Shown, encrypted, to people you call who use this app",
+                        onClick = { isEditing = true },
+                        icon = Icons.Default.Person,
+                        iconColor = OneUi.Blue
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable {
+            SettingsGroup {
+                SettingsNavRow(
+                    "Restore from a backup",
+                    "Bring back your name from a saved backup file",
+                    onClick = { restorePickerLauncher.launch(arrayOf("text/plain")) },
+                    icon = Icons.Default.Refresh,
+                    iconColor = Color(0xFF0B8A97)
+                )
+                SettingsDivider(afterIcon = true)
+                SettingsNavRow(
+                    "Blocked numbers",
+                    when (blockedCount) {
+                        0 -> "None"
+                        1 -> "1 number"
+                        else -> "$blockedCount numbers"
+                    },
+                    onClick = {
                         refreshBlockedNumbers()
                         showBlockedNumbersDialog = true
                     },
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Blocked Numbers", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Manage numbers blocked by call screening", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Default.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                    icon = Icons.Default.Block,
+                    iconColor = Color(0xFFE5484D)
+                )
             }
         }
 

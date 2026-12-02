@@ -1,5 +1,14 @@
 package com.caller
 
+import com.caller.ui.theme.oneUiColors
+import com.caller.ui.theme.OneUi
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -132,26 +141,72 @@ fun VoicemailScreen(refreshTrigger: Int, modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Voicemail",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            Button(onClick = callVoicemail) {
-                Icon(Icons.Default.Call, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Call voicemail")
+    // The Settings look (2026-12-02): the large title, then rounded groups. The messages are a plain list in the page.
+    val unheard = voicemails.count { !it.isRead }
+    val onToggle: (VoicemailItem) -> Unit = { vm ->
+        fun markRead() {
+            if (!vm.isRead) {
+                voicemails = voicemails.map { if (it.id == vm.id) it.copy(isRead = true) else it }
+                scope.launch {
+                    when {
+                        vm.remoteId != null -> VoicemailServerClient.markHeard(context, vm.remoteId)
+                        vm.isLocal -> VoicemailManager.markLocalAsRead(context, vm.id)
+                        else -> VoicemailManager.markAsRead(context, vm.id)
+                    }
+                }
             }
+        }
+        if (playingId == vm.id) {
+            player.stop()
+            playingId = null
+        } else if (vm.remoteId != null) {
+            // Twilio voicemail: download through the Jio-safe client, then play the local copy.
+            scope.launch {
+                val uri = VoicemailServerClient.downloadAudio(context, vm.remoteId)
+                if (uri != null && player.play(uri)) {
+                    playingId = vm.id
+                    markRead()
+                } else {
+                    Toast.makeText(context, "Couldn't play this voicemail", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else if (player.play(vm.audioUri)) {
+            playingId = vm.id
+            markRead()
+        } else {
+            Toast.makeText(context, "Couldn't play this voicemail", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val onDelete: (VoicemailItem) -> Unit = { vm ->
+        vm.remoteId?.let { remoteId ->
+            scope.launch {
+                if (playingId == vm.id) { player.stop(); playingId = null }
+                if (VoicemailServerClient.delete(context, remoteId)) {
+                    voicemails = voicemails.filterNot { it.remoteId == remoteId }
+                } else {
+                    Toast.makeText(context, "Delete failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    SettingsPageFrame(
+        "Voicemail",
+        onBack = null,
+        subtitle = when {
+            !loaded -> null
+            voicemails.isEmpty() -> "No voicemails"
+            unheard > 0 -> "$unheard new"
+            voicemails.size == 1 -> "1 voicemail"
+            else -> "${voicemails.size} voicemails"
+        }
+    ) {
+        SettingsGroup {
+            SettingsNavRow("Call voicemail", "Listen to your carrier's voicemail", onClick = callVoicemail, icon = Icons.Default.Call, iconColor = OneUi.CallGreen)
         }
 
         if (VOICEMAIL_SERVER_URL.isNotBlank()) {
-            VoicemailForwardingCard(
+            VoicemailForwardingGroups(
                 forwardingOn = forwardingOn,
                 keySaved = keySaved,
                 onSaveKey = { key ->
@@ -169,69 +224,22 @@ fun VoicemailScreen(refreshTrigger: Int, modifier: Modifier = Modifier) {
         }
 
         if (loaded && voicemails.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "No voicemails yet.\n\nCarrier voicemail: tap \"Call voicemail\".",
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            VoicemailList(
-                voicemails = voicemails,
-                playingId = playingId,
-                onToggle = { vm ->
-                    fun markRead() {
-                        if (vm.isRead) return
-                        voicemails = voicemails.map { if (it.id == vm.id) it.copy(isRead = true) else it }
-                        scope.launch {
-                            when {
-                                vm.remoteId != null -> VoicemailServerClient.markHeard(context, vm.remoteId)
-                                vm.isLocal -> VoicemailManager.markLocalAsRead(context, vm.id)
-                                else -> VoicemailManager.markAsRead(context, vm.id)
-                            }
-                        }
-                    }
-                    if (playingId == vm.id) {
-                        player.stop()
-                        playingId = null
-                    } else if (vm.remoteId != null) {
-                        // Twilio voicemail: download through the Jio-safe client, then play the local copy.
-                        scope.launch {
-                            val uri = VoicemailServerClient.downloadAudio(context, vm.remoteId)
-                            if (uri != null && player.play(uri)) {
-                                playingId = vm.id
-                                markRead()
-                            } else {
-                                Toast.makeText(context, "Couldn't play this voicemail", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    } else if (player.play(vm.audioUri)) {
-                        playingId = vm.id
-                        markRead()
-                    } else {
-                        Toast.makeText(context, "Couldn't play this voicemail", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onDelete = { vm ->
-                    val remoteId = vm.remoteId ?: return@VoicemailList
-                    scope.launch {
-                        if (playingId == vm.id) { player.stop(); playingId = null }
-                        if (VoicemailServerClient.delete(context, remoteId)) {
-                            voicemails = voicemails.filterNot { it.remoteId == remoteId }
-                        } else {
-                            Toast.makeText(context, "Delete failed", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+            Text(
+                text = "No voicemails yet",
+                color = oneUiColors().textSecondary,
+                fontSize = 15.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
             )
+        } else if (voicemails.isNotEmpty()) {
+            VoicemailList(voicemails = voicemails, playingId = playingId, onToggle = onToggle, onDelete = onDelete)
         }
     }
 }
 
-/** Twilio voicemail: carrier forwarding on/off, per-condition fallback codes and a refresh. */
+/** Twilio voicemail: carrier forwarding on/off, the key, a refresh, and per-condition codes when "on" fails. */
 @Composable
-private fun VoicemailForwardingCard(
+private fun VoicemailForwardingGroups(
     forwardingOn: Boolean,
     keySaved: Boolean,
     onSaveKey: (String) -> Unit,
@@ -242,36 +250,23 @@ private fun VoicemailForwardingCard(
     onUnreachable: () -> Unit,
     onRefresh: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = if (forwardingOn) "Voicemail: ON — missed calls go to $TWILIO_VOICEMAIL_NUMBER" else "Voicemail: OFF",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            VoicemailKeyRow(keySaved = keySaved, onSave = onSaveKey)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onTurnOn, modifier = Modifier.weight(1f)) { Text("Turn on") }
-                OutlinedButton(onClick = onTurnOff, modifier = Modifier.weight(1f)) { Text("Turn off") }
-                OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("Refresh") }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "If \"Turn on\" shows a carrier error, set each one separately:",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onNoAnswer, modifier = Modifier.weight(1f)) { Text("No answer") }
-                TextButton(onClick = onBusy, modifier = Modifier.weight(1f)) { Text("Busy") }
-                TextButton(onClick = onUnreachable, modifier = Modifier.weight(1f)) { Text("Unreachable") }
-            }
-        }
+    SettingsGroup("Voicemail for missed calls") {
+        SettingsSwitchRow(
+            "Send missed calls to voicemail",
+            if (forwardingOn) "On: missed calls go to $TWILIO_VOICEMAIL_NUMBER" else "Off",
+            forwardingOn
+        ) { on -> if (on) onTurnOn() else onTurnOff() }
+        SettingsDivider()
+        VoicemailKeyRow(keySaved = keySaved, onSave = onSaveKey)
+        SettingsDivider()
+        SettingsNavRow("Check for new voicemails", "Asks the voicemail server again", onClick = onRefresh)
+    }
+    SettingsGroup("If turning on shows a carrier error") {
+        SettingsNavRow("When you don't answer", "Sends only this one to voicemail", onClick = onNoAnswer)
+        SettingsDivider()
+        SettingsNavRow("When you are busy", "Sends only this one to voicemail", onClick = onBusy)
+        SettingsDivider()
+        SettingsNavRow("When the phone is off", "Sends only this one to voicemail", onClick = onUnreachable)
     }
 }
 
@@ -282,47 +277,46 @@ private fun VoicemailKeyRow(keySaved: Boolean, onSave: (String) -> Unit) {
     var keyText by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     if (!editing) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Voicemail key: saved",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { editing = true }) { Text("Change") }
-        }
+        SettingsNavRow("Voicemail key", "Saved on this phone", onClick = { editing = true })
         return
     }
-    Text(
-        text = "Enter your voicemail key to see your messages here (the same key you set on the voicemail server).",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(modifier = Modifier.height(4.dp))
-    OutlinedTextField(
-        value = keyText,
-        onValueChange = {
-            keyText = it
-            problem = null
-        },
-        label = { Text("Voicemail key") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        isError = problem != null,
-        supportingText = problem?.let { message -> { Text(message) } },
-        modifier = Modifier.fillMaxWidth()
-    )
-    Spacer(modifier = Modifier.height(4.dp))
-    Button(onClick = {
-        val found = voicemailKeyProblem(keyText)
-        if (found != null) {
-            problem = found
-        } else {
-            onSave(keyText.trim())
-            keyText = ""
-            editing = false
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(
+            text = "Enter your voicemail key to see your messages here (the same key you set on the voicemail server).",
+            color = oneUiColors().textSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = keyText,
+            onValueChange = {
+                keyText = it
+                problem = null
+            },
+            label = { Text("Voicemail key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            isError = problem != null,
+            supportingText = problem?.let { message -> { Text(message) } },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+            Button(
+                onClick = {
+                    val found = voicemailKeyProblem(keyText)
+                    if (found != null) {
+                        problem = found
+                    } else {
+                        onSave(keyText.trim())
+                        keyText = ""
+                        editing = false
+                    }
+                },
+                shape = RoundedCornerShape(50)
+            ) { Text("Save key") }
         }
-    }) { Text("Save key") }
+    }
 }
 
 @Composable
@@ -332,67 +326,65 @@ private fun VoicemailList(
     onToggle: (VoicemailItem) -> Unit,
     onDelete: (VoicemailItem) -> Unit
 ) {
-    run {
-        val dateFormat = remember { SimpleDateFormat("MMM dd, hh:mm a", Locale.getDefault()) }
-        var confirmDelete by remember { mutableStateOf<VoicemailItem?>(null) }
-        confirmDelete?.let { vm ->
-            AlertDialog(
-                onDismissRequest = { confirmDelete = null },
-                title = { Text("Delete voicemail?") },
-                text = { Text("From ${vm.number}. This can't be undone.") },
-                confirmButton = { TextButton(onClick = { confirmDelete = null; onDelete(vm) }) { Text("Delete") } },
-                dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
-            )
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(voicemails, key = { "${it.isLocal}_${it.remoteId ?: it.id}" }) { vm ->
-                val isPlaying = playingId == vm.id
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (vm.isRead) MaterialTheme.colorScheme.surfaceVariant
-                        else MaterialTheme.colorScheme.primaryContainer
+    val palette = oneUiColors()
+    val dateFormat = remember { SimpleDateFormat("MMM dd, hh:mm a", Locale.getDefault()) }
+    var confirmDelete by remember { mutableStateOf<VoicemailItem?>(null) }
+    confirmDelete?.let { vm ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete voicemail?") },
+            text = { Text("From ${vm.number}. This can't be undone.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = null; onDelete(vm) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
+        )
+    }
+    SettingsGroup("Messages") {
+        voicemails.forEachIndexed { index, vm ->
+            if (index > 0) SettingsDivider()
+            val isPlaying = playingId == vm.id
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!vm.isRead) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(OneUi.Blue))
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = vm.number,
+                            color = palette.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = if (vm.isRead) FontWeight.Normal else FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "${dateFormat.format(Date(vm.date))} • ${vm.durationSec / 60}:${"%02d".format(vm.durationSec % 60)}",
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = vm.number,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (vm.isRead) FontWeight.Normal else FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${dateFormat.format(Date(vm.date))} • ${vm.durationSec / 60}:${"%02d".format(vm.durationSec % 60)}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (vm.remoteId != null) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = vm.transcript ?: "(Transcript not available yet)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        IconButton(onClick = { onToggle(vm) }) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Stop" else "Play"
-                            )
-                        }
-                        if (vm.remoteId != null) {
-                            IconButton(onClick = { confirmDelete = vm }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete")
-                            }
-                        }
+                    if (vm.remoteId != null) {
+                        Text(
+                            text = vm.transcript ?: "(Transcript not available yet)",
+                            color = palette.textSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = { onToggle(vm) }) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Stop" else "Play",
+                        tint = OneUi.Blue
+                    )
+                }
+                if (vm.remoteId != null) {
+                    IconButton(onClick = { confirmDelete = vm }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = palette.textSecondary)
                     }
                 }
             }
