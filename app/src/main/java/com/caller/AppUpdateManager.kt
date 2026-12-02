@@ -345,7 +345,14 @@ object AppUpdateManager {
 
         // The usual case, one step up, needs no list: there is nothing in between to look for.
         val between = if (isNextVersion(installed, newest)) emptyList() else {
-            val published = publishedReleasesAbove(repository, installed, newest)
+            var published = publishedReleasesAbove(repository, installed, newest)
+            // The list shows a new release a few seconds after "latest" does (timed at 8.10.152): it is asked again.
+            var listTries = 0
+            while (listTries < CATCH_UP_TRIES && listIsBehind(newest, published.map { it.first })) {
+                delay(CATCH_UP_WAIT_MS)
+                listTries++
+                published = publishedReleasesAbove(repository, installed, newest)
+            }
             releaseOrderProblem(installed, newest, published.map { it.first })?.let { throw ReleaseOrderException(tag, it) }
             published.filter { compareVersionParts(it.first, newest) < 0 }
                 .distinctBy { versionText(it.first) }
@@ -840,6 +847,10 @@ internal fun newestVersionTag(refs: String, like: String): String? {
         .filter { parseVersionParts(it)?.size == size }
         .maxWithOrNull { a, b -> compareVersionParts(parseVersionParts(a)!!, parseVersionParts(b)!!) }
 }
+
+/** True when the release list does not show [newest] yet, although the API's latest release is it. */
+internal fun listIsBehind(newest: List<Long>, published: List<List<Long>>): Boolean =
+    published.none { compareVersionParts(it, newest) == 0 }
 
 /** True when git's tag list names a newer version than the API's latest release: the API has not caught up yet. */
 internal fun isAhead(tagged: String?, apiLatest: String): Boolean {

@@ -30,6 +30,15 @@ class UpdaterRulesTest {
         assertEquals(false, isAhead("v8.10.152", "not-a-version"))
     }
 
+    // Timed at 8.10.152: the release list showed the new release a few seconds after "latest" did.
+    @Test
+    fun theListIsAskedAgainWhileItDoesNotShowTheNewestYet() {
+        val newest = listOf(8L, 10L, 152L)
+        assertEquals(true, listIsBehind(newest, listOf(listOf(8L, 10L, 151L))))
+        assertEquals(true, listIsBehind(newest, emptyList()))
+        assertEquals(false, listIsBehind(newest, listOf(listOf(8L, 10L, 151L), listOf(8L, 10L, 152L))))
+    }
+
     @Test
     fun versionsAreComparedAsNumbersNotText() {
         // 8.10.9 is older than 8.10.44, and 8.9.9 older than 8.10.9.
