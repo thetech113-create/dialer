@@ -276,6 +276,18 @@ class UpdaterRulesTest {
         assertEquals(UpdateButton.DOWNLOADING, updateButton(downloading, downloaded = true))
     }
 
+    // The user's report 2026-12-02: right after a release the check said "latest version", later it found it.
+    // GitHub's API may keep an answer 60 s; the web page /releases/latest is never kept and names the newest tag.
+    @Test
+    fun theNewestTagIsReadFromGitHubsWebPage() {
+        assertEquals("v8.10.149", tagFromLatestPage("https://github.com/o/r/releases/tag/v8.10.149"))
+        assertEquals("v8.10.149", tagFromLatestPage("/o/r/releases/tag/v8.10.149"))
+        assertNull("no release yet: GitHub shows the list", tagFromLatestPage("https://github.com/o/r/releases"))
+        assertNull(tagFromLatestPage(null))
+        assertNull("only a plain tag is used in a URL", tagFromLatestPage("https://github.com/o/r/releases/tag/v1%2F..%2Fx"))
+        assertNull(tagFromLatestPage("https://github.com/o/r/releases/tag/v8.10.149/extra"))
+    }
+
     @Test
     fun aDownloadedFileIsWrittenDownBeforeTheScreenIsTold() {
         val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }

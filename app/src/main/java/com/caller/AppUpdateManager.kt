@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +76,9 @@ object AppUpdateManager {
     private const val INSTALLER_REOPEN_GUARD_MS = 3000L
     private const val MAX_RELEASE_PAGES = 20
     private const val MANIFEST_ASSET = "update.json"
+    // GitHub's API may not show a release published seconds ago yet: it is asked this many times, this far apart.
+    private const val FRESH_TRIES = 6
+    private const val FRESH_WAIT_MS = 2000L
 
     sealed class DownloadState {
         object Idle : DownloadState()
@@ -109,6 +113,8 @@ object AppUpdateManager {
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+    // The answer of GitHub's web page /releases/latest IS its redirect, so it is not followed.
+    private val httpNoRedirect by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
     /** [attachedSha256] is GitHub's own SHA-256 of the APK attached to the release, when it reports one. */
     internal data class Release(
@@ -122,6 +128,9 @@ object AppUpdateManager {
 
     /** The releases from the installed version up to the newest one are not a row of real versions in order: nothing is installed. */
     private class ReleaseOrderException(val tag: String, val problem: String) : Exception("Release $tag: $problem")
+
+    /** Not a fault of the release: GitHub's API does not show a release that was published moments ago yet. */
+    private class NotShownYetException(tag: String) : Exception("GitHub is still publishing $tag, try again in a minute")
 
     /**
      * Tracks whichever Activity is in the foreground (MainActivity or MessagingActivity)
@@ -181,7 +190,8 @@ object AppUpdateManager {
     /**
      * Order of everything that happens, nothing is skipped and nothing is installed before the last step passes:
      *  1. a repeated tap is ignored
-     *  2. the newest release is asked for (one small request) and compared with the installed version
+     *  2. the newest release is asked for (GitHub's web page names it, never an old copy; then its own release is read)
+     *     and compared with the installed version
      *  3. every release between the installed version and the newest one must be there, in order (on 8.10.54 with
      *     8.10.59 as the newest: 55, 56, 57, 58, then 59), and each must be a version of its own, not another release
      *     with only the number changed: its update.json agrees with its number, its version code is above the one
@@ -323,7 +333,11 @@ object AppUpdateManager {
      */
     private suspend fun latestRelease(repository: String, installedVersionName: String, installedVersionCode: Long): Release? {
         require(repository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) { "Invalid GitHub repository: $repository" }
-        val release = getJson("https://api.github.com/repos/$repository/releases/latest")
+        // GitHub's API may answer "latest" from a copy up to a minute old (Cache-Control max-age=60), so a new release
+        // looked missing (user report 2026-12-02). Its web page is never kept: it names the newest tag, and that tag's
+        // own release is read.
+        val release = newestTagOnWeb(repository)?.let { releaseJsonForTag(repository, it) }
+            ?: getJson("https://api.github.com/repos/$repository/releases/latest")
         val tag = release.optString("tag_name").removePrefix("v").trim()
         val newest = parseVersionParts(tag)
         val installed = parseVersionParts(installedVersionName)
@@ -332,7 +346,14 @@ object AppUpdateManager {
 
         // The usual case, one step up, needs no list: there is nothing in between to look for.
         val between = if (isNextVersion(installed, newest)) emptyList() else {
-            val published = publishedReleasesAbove(repository, installed, newest)
+            var published = publishedReleasesAbove(repository, installed, newest)
+            // The list may not show a release published moments ago yet either.
+            var tries = 1
+            while (tries < FRESH_TRIES && published.none { compareVersionParts(it.first, newest) == 0 }) {
+                delay(FRESH_WAIT_MS)
+                tries++
+                published = publishedReleasesAbove(repository, installed, newest)
+            }
             releaseOrderProblem(installed, newest, published.map { it.first })?.let { throw ReleaseOrderException(tag, it) }
             published.filter { compareVersionParts(it.first, newest) < 0 }
                 .distinctBy { versionText(it.first) }
@@ -345,6 +366,23 @@ object AppUpdateManager {
         } + releaseInOrder(tag, release)
         releaseChainProblem(installedVersionCode, chain)?.let { throw ReleaseOrderException(tag, it) }
         return chain.last()
+    }
+
+    /** The newest release's tag from GitHub's web page, which GitHub never keeps a copy of; null when it does not say. */
+    private fun newestTagOnWeb(repository: String): String? = runCatching {
+        val request = Request.Builder().url("https://github.com/$repository/releases/latest")
+            .header("User-Agent", "Caller-Android-Updater")
+            .build()
+        httpNoRedirect.newCall(request).execute().use { tagFromLatestPage(it.header("Location")) }
+    }.getOrNull()
+
+    /** The release named [tag] (a tag the web page gave). Asked again a few times while the API does not know it yet. */
+    private suspend fun releaseJsonForTag(repository: String, tag: String): JSONObject {
+        repeat(FRESH_TRIES) { attempt ->
+            if (attempt > 0) delay(FRESH_WAIT_MS)
+            getBodyOrNull("https://api.github.com/repos/$repository/releases/tags/$tag")?.let { return JSONObject(it) }
+        }
+        throw NotShownYetException(tag)
     }
 
     /** One release of the row. When it is not complete or not readable the newest release is refused. */
@@ -409,15 +447,16 @@ object AppUpdateManager {
 
     private fun getJsonArray(url: String): JSONArray = JSONArray(getBody(url))
 
-    private fun getBody(url: String): String {
+    private fun getBody(url: String): String = getBodyOrNull(url) ?: error("No GitHub releases published yet")
+
+    /** Null when GitHub answers "not found". */
+    private fun getBodyOrNull(url: String): String? {
         val request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "Caller-Android-Updater")
             .build()
         http.newCall(request).execute().use { response ->
-            if (response.code == 404) {
-                error("No GitHub releases published yet")
-            }
+            if (response.code == 404) return null
             require(response.isSuccessful) { "GitHub returned HTTP ${response.code}" }
             return response.body?.string()?.trim()?.removePrefix("\uFEFF") ?: error("Empty GitHub response")
         }
@@ -807,6 +846,10 @@ internal fun pendingFileAction(pendingVersionCode: Long, newestVersionCode: Long
 
 /** True when [nowMs] is within [windowMs] after [lastMs]: the same tap or action repeated. */
 internal fun isDuplicateTap(nowMs: Long, lastMs: Long, windowMs: Long): Boolean = nowMs - lastMs in 0 until windowMs
+
+/** The tag in the redirect of GitHub's page /releases/latest (".../releases/tag/v8.10.149"), or null. */
+internal fun tagFromLatestPage(location: String?): String? =
+    location?.let { Regex("/releases/tag/([A-Za-z0-9._-]+)$").find(it)?.groupValues?.get(1) }
 
 /** "v8.10.46" -> [8, 10, 46]; null when the text is not a dotted number. */
 internal fun parseVersionParts(text: String): List<Long>? {
