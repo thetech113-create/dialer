@@ -1,5 +1,8 @@
 package com.caller
 
+import com.caller.ui.theme.oneUiColors
+import com.caller.ui.theme.OneUi
+import androidx.compose.foundation.clickable
 import com.caller.security.*
 import android.Manifest
 import android.content.Context
@@ -2348,9 +2351,8 @@ object AccountDeviceHistoryManager {
 }
 
 @Composable
-fun MultiDeviceSettingsCard(
-    modifier: Modifier = Modifier
-) {
+/** The "Your other phones" page of Linked devices. */
+fun LinkedPhonesSettings() {
     val context = LocalContext.current
     var refreshTick by remember { mutableIntStateOf(0) }
 
@@ -2417,449 +2419,137 @@ fun MultiDeviceSettingsCard(
 
     var showSyncedHistoryDialog by remember { mutableStateOf(false) }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+    // The Settings look (2026-12-02): this phone, linking, the linked phones, and their call history. The Windows PC has its
+    // own page (PcLinkSettings).
+    val palette = oneUiColors()
+    val cloudStatus = remember(refreshTick) { AccountDeviceHistoryManager.getLastCloudStatus(context) }
+
+    SettingsGroup("This phone") {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(AccountDeviceHistoryManager.getCurrentDeviceName(context), color = palette.textPrimary, fontSize = 17.sp)
                 Text(
-                    text = "Multi-Device Account & Call Sync",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = if (verifiedNumbers.isNotEmpty()) {
+                        verifiedNumbers.joinToString(", ") { formatPhoneNumberForDisplay(it) }
+                    } else {
+                        "Add this phone's SIM number so your other phones know it"
+                    },
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
-                IconButton(
-                    onClick = { AccountDeviceHistoryManager.syncAccountNow(context, showToast = true) }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Sync,
-                        contentDescription = "Sync Account Now",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 1. Account ID / Sign-In Status
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            ) {
-                Row(
+            when (val state = ownState) {
+                // Verified and the SIM has not changed: nothing to add and nothing to edit.
+                is OwnNumberState.Verified -> {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = OneUi.CallGreen, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Verified", color = palette.textSecondary, fontSize = 13.sp)
+                }
+                is OwnNumberState.NeedsVerification -> Text(
+                    text = if (state.simChanged) "Verify new SIM" else "Verify",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF2468D8))
+                        .clickable { showAddNumberDialog = true }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+        SettingsDivider()
+        SettingsNavRow(
+            "Account ID",
+            formatPhoneNumberForDisplay(accountId),
+            onClick = {
+                accountInput = accountId
+                showEditAccountDialog = true
+            }
+        )
+    }
+
+    SettingsGroup("Link a phone") {
+        SettingsNavRow(
+            "Show a code",
+            "Shows a 6-digit code to type on your other phone",
+            onClick = {
+                AccountDeviceHistoryManager.generate6DigitPairingCode(context) { code ->
+                    generatedCode = code
+                    showGenerateCodeDialog = true
+                }
+            },
+            icon = Icons.Default.Key
+        )
+        SettingsDivider(afterIcon = true)
+        SettingsNavRow(
+            "Enter a code",
+            "Type the code shown on your other phone",
+            onClick = {
+                enterCodeInput = ""
+                enterCodeMessage = ""
+                showEnterCodeDialog = true
+            },
+            icon = Icons.Default.Pin
+        )
+    }
+
+    if (peerDevices.isNotEmpty()) {
+        SettingsGroup("Linked phones") {
+            peerDevices.forEachIndexed { index, peer ->
+                if (index > 0) SettingsDivider()
+                val synced = if (peer.lastSyncTimestamp > 0L) {
+                    "Synced " + SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(peer.lastSyncTimestamp))
+                } else {
+                    "Linked"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text(peer.deviceName, color = palette.textPrimary, fontSize = 17.sp)
                         Text(
-                            text = "Signed In Account ID",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = formatPhoneNumberForDisplay(accountId),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (lastSyncTime > 0L) {
-                            val fmtTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(lastSyncTime))
-                            Text(
-                                text = "Last sync attempt: $fmtTime",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        val cloudStatus = remember(refreshTick) {
-                            AccountDeviceHistoryManager.getLastCloudStatus(context)
-                        }
-                        Text(
-                            text = "Cloud: $cloudStatus",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (cloudStatus.startsWith("OK")) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                            maxLines = 5
+                            text = (peer.verifiedNumbers.map { formatPhoneNumberForDisplay(it) } + synced).joinToString(" · "),
+                            color = palette.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 2.dp)
                         )
                     }
-                    TextButton(onClick = {
-                        accountInput = accountId
-                        showEditAccountDialog = true
-                    }) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Set ID")
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 2. 6-Digit Passcode Device Verification Row (Generate Code on Phone 1 vs Enter Code on Phone 2)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = {
-                        AccountDeviceHistoryManager.generate6DigitPairingCode(context) { code ->
-                            generatedCode = code
-                            showGenerateCodeDialog = true
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Show 6-Digit Code", fontSize = 12.sp)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        enterCodeInput = ""
-                        enterCodeMessage = ""
-                        showEnterCodeDialog = true
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Enter Code", fontSize = 12.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 4. Hide Self-Calls Toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Hide Self-Calls Across Devices",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (filteringEnabled) {
-                            "Hides calls made to this phone's own SIM number"
-                        } else {
-                            "Disabled — all calls appear in Recents"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = filteringEnabled,
-                    onCheckedChange = { enabled ->
-                        AccountDeviceHistoryManager.setFilteringEnabled(context, enabled)
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 5. This Device's Numbers
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = "This Device (${AccountDeviceHistoryManager.getCurrentDeviceName(context)})",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (verifiedNumbers.isNotEmpty()) {
-                            verifiedNumbers.joinToString(", ") { formatPhoneNumberForDisplay(it) }
-                        } else {
-                            "Add this phone's SIM number so peer devices recognize it"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                when (val state = ownState) {
-                    // Verified and the SIM has not changed: nothing to add and nothing to edit.
-                    is OwnNumberState.Verified -> Text(
-                        text = "Verified",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    is OwnNumberState.NeedsVerification -> Button(
-                        onClick = { showAddNumberDialog = true },
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = "Verify number", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (state.simChanged) "Verify new SIM" else "Verify number", fontSize = 13.sp)
-                    }
-                }
-            }
-
-            if (peerDevices.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = "Account Linked Devices (${peerDevices.size})",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    peerDevices.forEach { peer ->
-                        val syncTimeFmt = if (peer.lastSyncTimestamp > 0L) {
-                            SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
-                                .format(Date(peer.lastSyncTimestamp))
-                        } else {
-                            "Synced via Account"
-                        }
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudDone,
-                                    contentDescription = null,
-                                    tint = Color(0xFF4CAF50),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = peer.deviceName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (peer.verifiedNumbers.isNotEmpty()) {
-                                        Text(
-                                            text = peer.verifiedNumbers.joinToString(", ") { formatPhoneNumberForDisplay(it) },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Text(
-                                        text = "Account Verified • $syncTimeFmt",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF4CAF50)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        AccountDeviceHistoryManager.removePeerDevice(context, peer.deviceId)
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Remove Device",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 6. Action Buttons: Sync Account Now & View Synced Calls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = { AccountDeviceHistoryManager.syncAccountNow(context, showToast = true) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sync Account Now", fontSize = 13.sp)
-                }
-
-                OutlinedButton(
-                    onClick = { showSyncedHistoryDialog = true },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Synced Calls (${syncedCalls.size})", fontSize = 13.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 7. PC Link Connection (Windows App Link & Audio Relay)
-            val linkPrefs = remember { LinkPrefs(context) }
-            var pcLinkAutoStart by remember { mutableStateOf(linkPrefs.autoStart) }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = "PC Link (Windows App Sync)",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = when {
-                            LinkState.connectedPc != null -> "Connected to ${LinkState.connectedPc}"
-                            LinkState.running -> "Server active — waiting for PC connection"
-                            else -> "Sync calls, SMS & audio with your Windows PC"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (LinkState.connectedPc != null) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = LinkState.running,
-                    onCheckedChange = { start ->
-                        pcLinkAutoStart = start
-                        linkPrefs.autoStart = start
-                        if (start) {
-                            LinkService.start(context)
-                        } else {
-                            LinkService.stop(context)
-                        }
-                    }
-                )
-            }
-
-            if (LinkState.running) {
-                Spacer(modifier = Modifier.height(10.dp))
-                val localIps = remember(refreshTick, LinkState.running) { getPcLocalAddresses() }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Phone Address",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (localIps.isEmpty()) "Join Wi-Fi network" else localIps.joinToString { "$it:${com.caller.link.Proto.TCP_PORT}" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { sendPcClipboard(context) },
-                        enabled = LinkState.connectedPc != null,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Send Clipboard")
-                    }
-                }
-            }
-
-            val pairedPcs = remember(LinkState.pairingsVersion, LinkState.connectedPcId) {
-                pcsToShow(linkPrefs.pairedPcs(), LinkState.connectedPcId)
-            }
-            if (pairedPcs.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Paired PCs",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                pairedPcs.forEach { pc ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = pc.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            // A pairing is kept when the PC is out of range; only a live link is "Connected".
-                            val pcConnected = pcRowIsConnected(pc.id, LinkState.connectedPcId)
-                            Text(
-                                text = pcRowStatusText(pcConnected),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (pcConnected) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = {
-                            val removedIds = linkPrefs.removeWithCopies(pc)
-                            LinkState.pairingsVersion++
-                            LinkState.server?.let { s ->
-                                if (s.connectedPcId in removedIds) kotlin.concurrent.thread { s.disconnect() }
-                            }
-                        }) {
-                            Text("Unpair", color = MaterialTheme.colorScheme.error)
-                        }
+                    IconButton(onClick = { AccountDeviceHistoryManager.removePeerDevice(context, peer.deviceId) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove device", tint = palette.textSecondary)
                     }
                 }
             }
         }
     }
 
-    // Pair Request Dialog for PC Pairing
-    LinkState.pairRequest?.let { request ->
-        PcPairDialog(request)
+    SettingsGroup("Call history") {
+        SettingsNavRow("Synced calls", "${syncedCalls.size} calls from your other phones", onClick = { showSyncedHistoryDialog = true })
+        SettingsDivider()
+        val lastSync = if (lastSyncTime > 0L) {
+            "Last sync " + SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(lastSyncTime))
+        } else {
+            "Not synced yet"
+        }
+        SettingsNavRow(
+            "Sync now",
+            "$lastSync · Cloud: $cloudStatus",
+            onClick = { AccountDeviceHistoryManager.syncAccountNow(context, showToast = true) },
+            isAttention = lastSyncTime > 0L && !cloudStatus.startsWith("OK")
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            "Hide calls to your own numbers",
+            if (filteringEnabled) "Calls made to this phone's own SIM number are not shown" else "Off: all calls are shown in Recents",
+            filteringEnabled
+        ) { enabled -> AccountDeviceHistoryManager.setFilteringEnabled(context, enabled) }
     }
 
     // Dialog 1: Show 6-Digit Pairing Code (for Phone 1)
@@ -3172,6 +2862,101 @@ fun MultiDeviceSettingsCard(
                 }
             }
         )
+    }
+}
+
+/** The Windows PC page of Linked devices (until 2026-12-02 the end of one long page). */
+@Composable
+fun PcLinkSettings() {
+    val context = LocalContext.current
+    val palette = oneUiColors()
+    var refreshTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val listener = { refreshTick++; Unit }
+        AccountDeviceHistoryManager.addStateListener(listener)
+        onDispose { AccountDeviceHistoryManager.removeStateListener(listener) }
+    }
+    val linkPrefs = remember { LinkPrefs(context) }
+
+    SettingsGroup {
+        SettingsSwitchRow(
+            "Link with your PC",
+            when {
+                LinkState.connectedPc != null -> "Connected to ${LinkState.connectedPc}"
+                LinkState.running -> "On, waiting for the PC"
+                else -> "Calls, messages and sound on your Windows PC"
+            },
+            LinkState.running
+        ) { start ->
+            linkPrefs.autoStart = start
+            if (start) {
+                LinkService.start(context)
+            } else {
+                LinkService.stop(context)
+            }
+        }
+    }
+
+    if (LinkState.running) {
+        val localIps = remember(refreshTick, LinkState.running) { getPcLocalAddresses() }
+        SettingsGroup {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text("Phone address", color = palette.textPrimary, fontSize = 17.sp)
+                Text(
+                    text = if (localIps.isEmpty()) "Join a Wi-Fi network" else localIps.joinToString { "$it:${com.caller.link.Proto.TCP_PORT}" },
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            SettingsDivider()
+            SettingsNavRow(
+                "Send clipboard",
+                if (LinkState.connectedPc != null) "Sends what you copied to the PC" else "Works once the PC is connected",
+                onClick = { sendPcClipboard(context) }
+            )
+        }
+    }
+
+    val pairedPcs = remember(LinkState.pairingsVersion, LinkState.connectedPcId) {
+        pcsToShow(linkPrefs.pairedPcs(), LinkState.connectedPcId)
+    }
+    if (pairedPcs.isNotEmpty()) {
+        SettingsGroup("Paired PCs") {
+            pairedPcs.forEachIndexed { index, pc ->
+                if (index > 0) SettingsDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(pc.name, color = palette.textPrimary, fontSize = 17.sp)
+                        // A pairing is kept when the PC is out of range; only a live link is "Connected".
+                        val pcConnected = pcRowIsConnected(pc.id, LinkState.connectedPcId)
+                        Text(
+                            text = pcRowStatusText(pcConnected),
+                            color = if (pcConnected) OneUi.CallGreen else palette.textSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    TextButton(onClick = {
+                        val removedIds = linkPrefs.removeWithCopies(pc)
+                        LinkState.pairingsVersion++
+                        LinkState.server?.let { s ->
+                            if (s.connectedPcId in removedIds) kotlin.concurrent.thread { s.disconnect() }
+                        }
+                    }) {
+                        Text("Unpair", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+
+    // Pair Request Dialog for PC Pairing
+    LinkState.pairRequest?.let { request ->
+        PcPairDialog(request)
     }
 }
 

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +63,8 @@ internal enum class SettingsPage(val title: String) {
     ASSISTANT("Assistant"),
     SPAM("Spam and blocking"),
     DEVICES("Linked devices"),
+    PHONES("Your other phones"),
+    PC("Windows PC"),
     UPDATE("Software update"),
     HELP("Problem report");
 
@@ -69,11 +72,19 @@ internal enum class SettingsPage(val title: String) {
     val parent: SettingsPage?
         get() = when (this) {
             MAIN -> null
+            PHONES, PC -> DEVICES
             else -> MAIN
         }
 
     /** 0 for the main list. */
     val depth: Int get() = generateSequence(parent) { it.parent }.count()
+}
+
+/** The page that asks a waiting question: pairing with a phone or this phone's new number first, then a PC; else null. */
+internal fun pageForQuestions(phone: Boolean, pc: Boolean): SettingsPage? = when {
+    phone -> SettingsPage.PHONES
+    pc -> SettingsPage.PC
+    else -> null
 }
 
 /** One permission, special access or default-app role on the Permissions page. */
@@ -249,19 +260,21 @@ internal fun SettingsSwitchRow(title: String, summary: String, checked: Boolean,
                 summary, color = palette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp)
             )
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            // The theme's own colours for "off" are almost the card's.
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = OneUi.Blue,
-                checkedThumbColor = Color.White,
-                uncheckedTrackColor = palette.textTertiary,
-                uncheckedThumbColor = Color.White,
-                uncheckedBorderColor = palette.textTertiary
-            )
-        )
+        Switch(checked = checked, onCheckedChange = null, colors = settingsSwitchColors())
     }
+}
+
+/** The theme's own colours for "off" are almost the card's. */
+@Composable
+internal fun settingsSwitchColors(): SwitchColors {
+    val palette = oneUiColors()
+    return SwitchDefaults.colors(
+        checkedTrackColor = OneUi.Blue,
+        checkedThumbColor = Color.White,
+        uncheckedTrackColor = palette.textTertiary,
+        uncheckedThumbColor = Color.White,
+        uncheckedBorderColor = palette.textTertiary
+    )
 }
 
 /** A permission. Granted: it only shows so and cannot be tapped (the user's rule for Granted and Active). */

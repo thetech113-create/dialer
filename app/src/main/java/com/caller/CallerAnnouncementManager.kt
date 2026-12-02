@@ -1,5 +1,7 @@
 package com.caller
 
+import com.caller.ui.theme.oneUiColors
+import com.caller.ui.theme.OneUi
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -1003,8 +1005,7 @@ private val QUICK_SPOKEN_PRESETS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallerAnnouncementSettingsCard(
-    contacts: List<Contact> = emptyList(),
-    modifier: Modifier = Modifier
+    contacts: List<Contact> = emptyList()
 ) {
     val context = LocalContext.current
     var announcementsEnabled by remember {
@@ -1031,95 +1032,37 @@ fun CallerAnnouncementSettingsCard(
     var isDialogOpen by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<CallerSpokenAlias?>(null) }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
-        ) {
-            Text(
-                text = "Caller ID Announcement",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+    // The Settings look (2026-12-02): the main switch first; what depends on it only while it is on, as on Hey Phone.
+    val palette = oneUiColors()
+    SettingsGroup {
+        SettingsSwitchRow(
+            "Say who is calling",
+            if (announcementsEnabled) "Says \"Incoming call from [name]\" while the phone rings" else "Off: only your ringtone plays",
+            announcementsEnabled
+        ) { enabled ->
+            announcementsEnabled = enabled
+            CallerAnnouncementManager.setEnabled(context, enabled)
+        }
+    }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Announce Incoming Calls",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (announcementsEnabled) {
-                            "Says \"Incoming call from [Name]\" out loud while ringing"
-                        } else {
-                            "Disabled — incoming calls will only play your ringtone"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = announcementsEnabled,
-                    onCheckedChange = { enabled ->
-                        announcementsEnabled = enabled
-                        CallerAnnouncementManager.setEnabled(context, enabled)
-                    }
-                )
+    if (announcementsEnabled) {
+        // Every contact name is said the Indian way by the English voice; contacts stay saved as they are.
+        var indianNames by remember { mutableStateOf(CallerAnnouncementManager.isIndianNamesEnabled(context)) }
+        var tryName by remember { mutableStateOf("Hamsa") }
+        SettingsGroup("How names sound") {
+            SettingsSwitchRow(
+                "Say names the Indian way",
+                if (indianNames) "Hamsa is said \"Humsaa\", not \"Hyamsa\"" else "Names are read with English spelling rules",
+                indianNames
+            ) { enabled ->
+                indianNames = enabled
+                CallerAnnouncementManager.setIndianNamesEnabled(context, enabled)
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Every contact name is said the Indian way by the English voice; contacts stay saved as they are.
-            var indianNames by remember { mutableStateOf(CallerAnnouncementManager.isIndianNamesEnabled(context)) }
-            var tryName by remember { mutableStateOf("Hamsa") }
+            SettingsDivider()
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Say names the Indian way",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (indianNames) "Hamsa is said \"Humsaa\", not \"Hyamsa\". Press Test to hear any name."
-                        else "Names are read with English spelling rules",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = indianNames,
-                    onCheckedChange = { enabled ->
-                        indianNames = enabled
-                        CallerAnnouncementManager.setIndianNamesEnabled(context, enabled)
-                    }
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = tryName,
                     onValueChange = { tryName = it.take(40) },
@@ -1127,150 +1070,72 @@ fun CallerAnnouncementSettingsCard(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Button(
                     onClick = { CallerAnnouncementManager.testAnnouncementPreview(context, tryName, asContactName = true) },
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Test", fontSize = 13.sp) }
+                    shape = RoundedCornerShape(50)
+                ) { Text("Test") }
             }
+        }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Divider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = "Custom Contact Announcements",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Select saved contacts and set a custom spoken name for each (e.g. Hamsa → \"Incoming call from Amma\")",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Button(
-                    onClick = {
-                        editingRule = null
-                        isDialogOpen = true
-                    },
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Select contact",
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Select Contact", fontSize = 13.sp)
-                }
-            }
-
-            if (customAliases.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    customAliases.forEach { rule ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    editingRule = rule
-                                    isDialogOpen = true
-                                },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = rule.contactName.ifBlank {
-                                            formatPhoneNumberForDisplay(rule.primaryNumber)
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (rule.phoneNumbers.isNotEmpty()) {
-                                        Text(
-                                            text = rule.phoneNumbers.joinToString(", ") {
-                                                formatPhoneNumberForDisplay(it)
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (rule.enabled) {
-                                            "Says: \"Incoming call from ${rule.spokenAlias}\""
-                                        } else {
-                                            "Custom announcement paused (uses default name)"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (rule.enabled) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                        },
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-
-                                Switch(
-                                    checked = rule.enabled,
-                                    onCheckedChange = { enabled ->
-                                        CallerAnnouncementManager.setCustomRuleEnabled(context, rule.id, enabled)
-                                        customAliases = CallerAnnouncementManager.getAllCustomAliases(context)
-                                    }
-                                )
-
-                                IconButton(
-                                    onClick = {
-                                        CallerAnnouncementManager.testAnnouncementPreview(
-                                            context,
-                                            rule.spokenAlias
-                                        )
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.VolumeUp,
-                                        contentDescription = "Test voice",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        CallerAnnouncementManager.deleteCustomAlias(context, rule.id)
-                                        customAliases = CallerAnnouncementManager.getAllCustomAliases(context)
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Remove",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
+        SettingsGroup("Names for contacts") {
+            SettingsNavRow(
+                "Add a name",
+                "Say \"Amma\" instead of the saved name, for a contact you choose",
+                onClick = {
+                    editingRule = null
+                    isDialogOpen = true
+                },
+                icon = Icons.Default.Add
+            )
+            customAliases.forEach { rule ->
+                SettingsDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            editingRule = rule
+                            isDialogOpen = true
                         }
+                        .heightIn(min = 68.dp)
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = rule.contactName.ifBlank { formatPhoneNumberForDisplay(rule.primaryNumber) },
+                            color = palette.textPrimary,
+                            fontSize = 17.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (rule.enabled) "Says \"${rule.spokenAlias}\"" else "Paused",
+                            color = palette.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
                     }
+                    IconButton(onClick = { CallerAnnouncementManager.testAnnouncementPreview(context, rule.spokenAlias) }) {
+                        Icon(Icons.Default.VolumeUp, contentDescription = "Test voice", tint = OneUi.Blue)
+                    }
+                    IconButton(
+                        onClick = {
+                            CallerAnnouncementManager.deleteCustomAlias(context, rule.id)
+                            customAliases = CallerAnnouncementManager.getAllCustomAliases(context)
+                        }
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove", tint = palette.textSecondary)
+                    }
+                    Switch(
+                        checked = rule.enabled,
+                        onCheckedChange = { enabled ->
+                            CallerAnnouncementManager.setCustomRuleEnabled(context, rule.id, enabled)
+                            customAliases = CallerAnnouncementManager.getAllCustomAliases(context)
+                        },
+                        colors = settingsSwitchColors()
+                    )
                 }
             }
         }

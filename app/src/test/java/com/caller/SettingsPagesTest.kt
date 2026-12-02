@@ -38,7 +38,7 @@ class SettingsPagesTest {
             "\"Default phone app\"", "\"Default messaging app\"", "\"Spam and call screening\"", "\"Show over other apps\"",
             "\"Usage access\"", "\"No battery limits\"", "\"Xiaomi pop-ups\"", "\"Contacts, calls and messages\"",
             // announcements, devices, spam
-            "CallerAnnouncementSettingsCard(", "MultiDeviceSettingsCard(", "\"block_unknown_numbers\"", "BUSINESS_CALLER_ID_PREF, true",
+            "CallerAnnouncementSettingsCard(", "LinkedPhonesSettings(", "PcLinkSettings(", "\"block_unknown_numbers\"", "BUSINESS_CALLER_ID_PREF, true",
             // assistant and Hey Phone
             "AssistantNamesDialog(onClose = { showNames", "HeyPhoneSetting.set(context",
             // update and logs
@@ -46,6 +46,30 @@ class SettingsPagesTest {
             "UltraForensicLogger.copyLogHistory(", "UltraForensicLogger.shareLogHistory(", "UltraForensicLogger.clearLogs("
         )
         for (option in options) assertEquals(option, 1, code.split(option).size - 1)
+    }
+
+    // 2026-12-02: Linked devices became two pages. Every option of the old page is still there, once.
+    @Test
+    fun everyLinkedDevicesOptionIsStillThereOnce() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "AccountDeviceHistoryManager.kt").readText()
+        val options = listOf(
+            "showEditAccountDialog = true", "generate6DigitPairingCode(context)", "showEnterCodeDialog = true",
+            "AccountDeviceHistoryManager.setFilteringEnabled(context", "AccountDeviceHistoryManager.removePeerDevice(context",
+            "showSyncedHistoryDialog = true", "sendPcClipboard(context)", "LinkService.start(context)", "LinkService.stop(context)",
+            "linkPrefs.removeWithCopies(pc)", "PcPairDialog(request)", "OwnNumberVerificationDialog("
+        )
+        for (option in options) assertEquals(option, 1, code.split(option).size - 1)
+    }
+
+    @Test
+    fun aQuestionOpensThePageThatAsksIt() {
+        assertEquals(SettingsPage.PHONES, pageForQuestions(phone = true, pc = false))
+        assertEquals("one at a time, the phone first", SettingsPage.PHONES, pageForQuestions(phone = true, pc = true))
+        assertEquals(SettingsPage.PC, pageForQuestions(phone = false, pc = true))
+        assertNull(pageForQuestions(phone = false, pc = false))
+        assertEquals(SettingsPage.DEVICES, SettingsPage.PHONES.parent)
+        assertEquals(SettingsPage.DEVICES, SettingsPage.PC.parent)
     }
 
     // The Linked devices page is not on screen when Settings opens, but these two questions must not wait there unseen.

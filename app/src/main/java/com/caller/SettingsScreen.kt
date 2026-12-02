@@ -38,6 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.caller.ui.theme.OneUi
 import com.caller.ui.theme.oneUiColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -128,7 +131,7 @@ fun SettingsScreen(
     val numberQuestion = remember(deviceTick) { ownNumberQuestion(context) }
     val pcQuestion = LinkState.pairRequest
     LaunchedEffect(phoneQuestion, numberQuestion, pcQuestion) {
-        if (phoneQuestion != null || numberQuestion != null || pcQuestion != null) page = SettingsPage.DEVICES
+        pageForQuestions(phone = phoneQuestion != null || numberQuestion != null, pc = pcQuestion != null)?.let { page = it }
     }
 
     val back: () -> Unit = {
@@ -152,13 +155,48 @@ fun SettingsScreen(
             when (shown) {
                 SettingsPage.MAIN -> SettingsMainList(settingsSummary(context, permissions, isAssistant, deviceTick), onOpen = { page = it })
                 SettingsPage.PERMISSIONS -> PermissionsPage(permissions, back)
-                SettingsPage.ANNOUNCEMENT -> SettingsPageFrame(shown, back) { CallerAnnouncementSettingsCard(modifier = Modifier.fillMaxWidth()) }
+                SettingsPage.ANNOUNCEMENT -> SettingsPageFrame(shown, back) { CallerAnnouncementSettingsCard() }
                 SettingsPage.ASSISTANT -> AssistantPage(context, isAssistant, isHeyPhoneService, back)
                 SettingsPage.SPAM -> SpamPage(context, back)
-                SettingsPage.DEVICES -> SettingsPageFrame(shown, back) { MultiDeviceSettingsCard(modifier = Modifier.fillMaxWidth()) }
+                SettingsPage.DEVICES -> DevicesPage(context, deviceTick, onOpen = { page = it }, onBack = back)
+                SettingsPage.PHONES -> SettingsPageFrame(shown, back) { LinkedPhonesSettings() }
+                SettingsPage.PC -> SettingsPageFrame(shown, back) { PcLinkSettings() }
                 SettingsPage.UPDATE -> UpdatePage(context, activity, back)
                 SettingsPage.HELP -> HelpPage(context, back)
             }
+        }
+    }
+}
+
+/** Linked devices: your other phones and the Windows PC, each on its own page. */
+@Composable
+private fun DevicesPage(context: Context, deviceTick: Int, onOpen: (SettingsPage) -> Unit, onBack: () -> Unit) {
+    val phones = remember(deviceTick) { AccountDeviceHistoryManager.getPeerDevices(context).size }
+    SettingsPageFrame(SettingsPage.DEVICES, onBack) {
+        SettingsGroup {
+            SettingsNavRow(
+                SettingsPage.PHONES.title,
+                when (phones) {
+                    0 -> "Link another phone to share call history"
+                    1 -> "1 phone linked"
+                    else -> "$phones phones linked"
+                },
+                { onOpen(SettingsPage.PHONES) },
+                Icons.Rounded.PhoneAndroid,
+                OneUi.Blue
+            )
+            SettingsDivider(afterIcon = true)
+            SettingsNavRow(
+                SettingsPage.PC.title,
+                when {
+                    LinkState.connectedPc != null -> "Connected to ${LinkState.connectedPc}"
+                    LinkState.running -> "On, waiting for the PC"
+                    else -> "Off"
+                },
+                { onOpen(SettingsPage.PC) },
+                Icons.Rounded.Computer,
+                Color(0xFF0B8A97)
+            )
         }
     }
 }
