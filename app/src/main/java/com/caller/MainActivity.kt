@@ -300,6 +300,13 @@ private fun appendRecentSimLabel(baseText: String, simLabel: String): String {
     }
 }
 
+/**
+ * The letter in a person's circle, or null for the person icon. A bare number has no letter: it gets the person icon in
+ * its own colour, not its first digit, which was the "9" of +91 for every unsaved Indian number (user report 2026-12-02).
+ */
+internal fun avatarInitial(name: String): Char? =
+    name.trim().takeIf { text -> text.any { it.isLetter() } }?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+
 private fun buildRecentCallerGroupKey(phoneNumber: String): String {
     val snapshot = buildP2PNumberSnapshot(phoneNumber)
     // The shared snapshot drops the leading 1 of every 11-digit number (a +1 country-code rule), which
@@ -5993,7 +6000,7 @@ class MainActivity : ComponentActivity() {
                             )
                         } else {
                             val initialLetter = remember(contact.name) {
-                                contact.name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+                                avatarInitial(contact.name)
                             }
                             Box(
                                 modifier = Modifier
@@ -6181,7 +6188,7 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         val initialLetter = remember(entry.name) {
-                            entry.name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+                            avatarInitial(entry.name)
                         }
                         Box(
                             modifier = Modifier
@@ -6319,9 +6326,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun RecentInitialBadge(name: String, modifier: Modifier = Modifier, phoneNumber: String? = null) {
         val badgeColor = remember(name, phoneNumber, uiState.contacts) { getAvatarColor(name, phoneNumber) }
-        val initialLetter = remember(name) {
-            name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
-        }
+        val initialLetter = remember(name) { avatarInitial(name) }
         Box(
             modifier = modifier
                 .size(54.dp)
