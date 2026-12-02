@@ -203,7 +203,7 @@ class LinkService : Service(), LinkServer.Listener {
             stopSelf()
             return
         }
-        Log.w(P2P_FORENSIC_TAG, "pc_link server_started port=${Proto.TCP_PORT}")
+        Log.w(P2P_FORENSIC_TAG, "pc_link server_started port=${created.boundPort} preferred=${Proto.TCP_PORT}")
         server = created
         LinkState.server = created
         LinkState.running = true

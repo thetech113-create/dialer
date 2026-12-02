@@ -2918,7 +2918,7 @@ fun PcLinkSettings() {
             Column(modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Text("Phone address", color = palette.textPrimary, fontSize = 17.sp)
                 Text(
-                    text = if (localIps.isEmpty()) "Join a Wi-Fi network" else localIps.joinToString { "$it:${com.caller.link.Proto.TCP_PORT}" },
+                    text = if (localIps.isEmpty()) "Join a Wi-Fi network" else localIps.joinToString { "$it:${LinkState.server?.boundPort?.takeIf { port -> port > 0 } ?: com.caller.link.Proto.TCP_PORT}" },
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 2.dp)

@@ -19,6 +19,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
+ * The ports the PC link tries, in order: its own port, the next eight, then any free one (0). The Windows app takes the
+ * port from the phone's discovery answer and finds the phone by its id, so another port works too (user report
+ * 2026-12-02: port 38571 was held by something else and the link could not be turned on).
+ */
+internal fun linkPortCandidates(preferred: Int): List<Int> = listOf(preferred) + (1..8).map { preferred + it } + 0
+
+/**
  * Listens for the PC. Answers discovery broadcasts on UDP and serves one authenticated TCP
  * connection at a time; a newer connection replaces the previous one.
  */
@@ -57,10 +64,8 @@ class LinkServer(
     @Throws(IOException::class)
     fun start() {
         if (running) return
-        val tcp = ServerSocket()
+        val tcp = bindFirstFreePort()
         try {
-            tcp.reuseAddress = true
-            tcp.bind(InetSocketAddress(tcpPort))
             if (udpPort >= 0) {
                 udpSocket = DatagramSocket(null).apply {
                     reuseAddress = true
@@ -76,6 +81,23 @@ class LinkServer(
         running = true
         thread(name = "phon-accept", isDaemon = true) { acceptLoop(tcp) }
         udpSocket?.let { udp -> thread(name = "phon-discovery", isDaemon = true) { discoveryLoop(udp) } }
+    }
+
+    /** A listening socket on the first port of [linkPortCandidates] that is free; the last error when none is. */
+    private fun bindFirstFreePort(): ServerSocket {
+        var lastError: IOException? = null
+        for (port in linkPortCandidates(tcpPort)) {
+            val tcp = ServerSocket()
+            try {
+                tcp.reuseAddress = true
+                tcp.bind(InetSocketAddress(port))
+                return tcp
+            } catch (e: IOException) {
+                tcp.closeQuietly()
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("No free port")
     }
 
     fun stop() {
