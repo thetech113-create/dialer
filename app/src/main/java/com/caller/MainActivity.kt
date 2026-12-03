@@ -312,10 +312,11 @@ private fun appendRecentSimLabel(baseText: String, simLabel: String): String {
 internal fun avatarInitial(name: String): Char? =
     name.trim().takeIf { text -> text.any { it.isLetter() } }?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
 
-// The letter and the person icon keep the proportion of the Recents circle (22 sp and 28 dp in 54 dp), so a bigger
-// circle gets a bigger letter (user 2026-12-03: the letter in the person screen's circle was too small).
-internal fun avatarLetterSp(circleDp: Float): Float = circleDp * 22f / 54f
-internal fun avatarIconDp(circleDp: Float): Float = circleDp * 28f / 54f
+// The circles keep their size; the letter and the person icon fill more of them (user 2026-12-03: the letter and the
+// icon were too small for the circle, with too much empty round around them). The letter is 0.6 and the icon 0.65 of
+// the circle (they were 0.41 and 0.52).
+internal fun avatarLetterSp(circleDp: Float): Float = circleDp * 0.6f
+internal fun avatarIconDp(circleDp: Float): Float = circleDp * 0.65f
 
 private fun buildRecentCallerGroupKey(phoneNumber: String): String {
     val snapshot = buildP2PNumberSnapshot(phoneNumber)
@@ -5999,7 +6000,7 @@ class MainActivity : ComponentActivity() {
                                     Text(
                                         text = initialLetter.toString(),
                                         color = Color.White,
-                                        fontSize = 20.sp,
+                                        fontSize = avatarLetterSp(48f).sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 } else {
@@ -6007,7 +6008,7 @@ class MainActivity : ComponentActivity() {
                                         Icons.Default.Person,
                                         contentDescription = "Contact avatar",
                                         tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(avatarIconDp(48f).dp)
                                     )
                                 }
                             }
@@ -6185,7 +6186,7 @@ class MainActivity : ComponentActivity() {
                                 Text(
                                     text = initialLetter.toString(),
                                     color = Color.White,
-                                    fontSize = 20.sp,
+                                    fontSize = avatarLetterSp(48f).sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             } else {
@@ -6193,7 +6194,7 @@ class MainActivity : ComponentActivity() {
                                     Icons.Default.Person,
                                     contentDescription = "Contact avatar",
                                     tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(avatarIconDp(48f).dp)
                                 )
                             }
                         }
@@ -8080,7 +8081,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.size(88.dp).clip(CircleShape).background(OneUi.Blue),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = initialLetter, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = initialLetter, color = Color.White, fontSize = avatarLetterSp(88f).sp, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
                     text = savedName.ifBlank { "No name set" },

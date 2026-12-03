@@ -15,13 +15,15 @@ class AvatarInitialTest {
         assertNull(avatarInitial(""))
     }
 
-    // The user 2026-12-03: the letter in the person screen's big circle was too small (the Recents size in a bigger circle).
+    // The user 2026-12-03: the letter and the person icon were too small for their circle. The circles keep their size
+    // (Recents 54 dp, Contacts 48 dp, the person screen 80 dp); the letter is 0.6 and the icon 0.65 of the circle.
     @Test
-    fun theLetterAndIconGrowWithTheCircle() {
-        assertEquals("Recents stays as it is", 22f, avatarLetterSp(54f), 0.01f)
-        assertEquals(28f, avatarIconDp(54f), 0.01f)
-        assertEquals("the person screen's 80 dp circle", 32.6f, avatarLetterSp(80f), 0.05f)
-        assertEquals(41.5f, avatarIconDp(80f), 0.05f)
+    fun theLetterAndIconFillTheCircle() {
+        assertEquals("Recents letter (was 22)", 32.4f, avatarLetterSp(54f), 0.05f)
+        assertEquals("Recents icon (was 28)", 35.1f, avatarIconDp(54f), 0.05f)
+        assertEquals("Contacts letter (was 20)", 28.8f, avatarLetterSp(48f), 0.05f)
+        assertEquals("Contacts icon (was 24)", 31.2f, avatarIconDp(48f), 0.05f)
+        assertEquals("the person screen", 48f, avatarLetterSp(80f), 0.05f)
     }
 
     @Test
