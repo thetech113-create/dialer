@@ -187,6 +187,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -310,6 +311,11 @@ private fun appendRecentSimLabel(baseText: String, simLabel: String): String {
  */
 internal fun avatarInitial(name: String): Char? =
     name.trim().takeIf { text -> text.any { it.isLetter() } }?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+
+// The letter and the person icon keep the proportion of the Recents circle (22 sp and 28 dp in 54 dp), so a bigger
+// circle gets a bigger letter (user 2026-12-03: the letter in the person screen's circle was too small).
+internal fun avatarLetterSp(circleDp: Float): Float = circleDp * 22f / 54f
+internal fun avatarIconDp(circleDp: Float): Float = circleDp * 28f / 54f
 
 private fun buildRecentCallerGroupKey(phoneNumber: String): String {
     val snapshot = buildP2PNumberSnapshot(phoneNumber)
@@ -6302,12 +6308,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun RecentInitialBadge(name: String, modifier: Modifier = Modifier, phoneNumber: String? = null) {
+    private fun RecentInitialBadge(name: String, modifier: Modifier = Modifier, phoneNumber: String? = null, size: Dp = 54.dp) {
         val badgeColor = remember(name, phoneNumber, uiState.contacts) { getAvatarColor(name, phoneNumber) }
         val initialLetter = remember(name) { avatarInitial(name) }
         Box(
             modifier = modifier
-                .size(54.dp)
+                .size(size)
                 .clip(CircleShape)
                 .background(badgeColor),
             contentAlignment = Alignment.Center
@@ -6316,7 +6322,7 @@ class MainActivity : ComponentActivity() {
                 Text(
                     text = initialLetter.toString(),
                     color = Color.White,
-                    fontSize = 22.sp,
+                    fontSize = avatarLetterSp(size.value).sp,
                     fontWeight = FontWeight.Bold
                 )
             } else {
@@ -6324,7 +6330,7 @@ class MainActivity : ComponentActivity() {
                     Icons.Default.Person,
                     contentDescription = "Person",
                     tint = Color.White,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(avatarIconDp(size.value).dp)
                 )
             }
         }
@@ -6449,7 +6455,7 @@ class MainActivity : ComponentActivity() {
                                         .padding(horizontal = 20.dp, vertical = 24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    RecentInitialBadge(name = safeName, modifier = Modifier.size(80.dp), phoneNumber = phoneNumber)
+                                    RecentInitialBadge(name = safeName, phoneNumber = phoneNumber, size = 80.dp)
                                     Spacer(modifier = Modifier.height(14.dp))
                                     Text(
                                         text = safeName,

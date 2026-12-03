@@ -15,6 +15,15 @@ class AvatarInitialTest {
         assertNull(avatarInitial(""))
     }
 
+    // The user 2026-12-03: the letter in the person screen's big circle was too small (the Recents size in a bigger circle).
+    @Test
+    fun theLetterAndIconGrowWithTheCircle() {
+        assertEquals("Recents stays as it is", 22f, avatarLetterSp(54f), 0.01f)
+        assertEquals(28f, avatarIconDp(54f), 0.01f)
+        assertEquals("the person screen's 80 dp circle", 32.6f, avatarLetterSp(80f), 0.05f)
+        assertEquals(41.5f, avatarIconDp(80f), 0.05f)
+    }
+
     @Test
     fun aNameKeepsItsFirstLetter() {
         assertEquals('A', avatarInitial("appa"))
