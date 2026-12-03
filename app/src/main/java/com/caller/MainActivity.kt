@@ -291,7 +291,9 @@ data class CallHistoryItem(
     val simLabel: String = "",
     val sourceDeviceName: String = "",
     val isVideo: Boolean = false,
-    val isTollFree: Boolean = false
+    val isTollFree: Boolean = false,
+    /** What happened and why, from the app's own record of the call (CallOutcome.kt); empty when there is none. */
+    val detail: String = ""
 )
 
 private fun appendRecentSimLabel(baseText: String, simLabel: String): String {
@@ -615,6 +617,11 @@ private fun groupRecentCallsFor(context: Context, calls: List<RecentCall>): List
     }
     val blocklistPrefs = blocklistPreferencesFor(context)
     fun isBlocked(num: String): Boolean = isOnBlockList(num) { blocklistPrefs.getBoolean(it, false) }
+    // What happened and why, recorded by the app when the call ended (only this phone's own calls).
+    val outcomes = CallOutcomeStore.all(context)
+    fun outcomeOf(call: RecentCall): CallOutcomeText? =
+        if (call.sourceDeviceName.isNotBlank()) null
+        else findCallOutcome(outcomes, call.phoneNumber, call.timestamp, ::buildRecentCallerGroupKey)?.let(::describeCallOutcome)
 
     return grouped.map { (groupKey, callList) ->
         val canonicalPhoneNumber = callList.first().phoneNumber.trim().ifBlank {
@@ -624,16 +631,18 @@ private fun groupRecentCallsFor(context: Context, calls: List<RecentCall>): List
         val name = callList.firstOrNull { it.name != "Unknown" }?.name ?: callList.first().name
         val callHistory = callList.map {
             val isBlockedCall = it.duration <= 0L && isBlocked(it.phoneNumber)
+            val outcome = if (isBlockedCall) null else outcomeOf(it)
             CallHistoryItem(
                 timestamp = it.timestamp, callType = it.callType, duration = it.duration,
                 formattedTime = formatTimestamp(it.timestamp),
-                formattedDuration = if (isBlockedCall) "Blocked" else formatCallDuration(it.duration, it.callType),
+                formattedDuration = if (isBlockedCall) "Blocked" else outcome?.short ?: formatCallDuration(it.duration, it.callType),
                 typeString = if (isBlockedCall) "Blocked" else callTypeLabel(it.callType),
                 isBlocked = isBlockedCall,
                 simLabel = it.simLabel,
                 sourceDeviceName = it.sourceDeviceName,
                 isVideo = it.isVideo,
-                isTollFree = it.isTollFree
+                isTollFree = it.isTollFree,
+                detail = outcome?.detail.orEmpty()
             )
         }.sortedByDescending { it.timestamp }
         GroupedRecentCall(
@@ -692,6 +701,7 @@ internal fun saveGroupedRecentCallsCache(prefs: SharedPreferences, grouped: List
                         put("sourceDeviceName", h.sourceDeviceName)
                         put("isVideo", h.isVideo)
                         put("isTollFree", h.isTollFree)
+                        put("detail", h.detail)
                     })
                 }
                 put("callHistory", historyArr)
@@ -3451,7 +3461,8 @@ class MainActivity : ComponentActivity() {
                                     simLabel = h.optString("simLabel"),
                                     sourceDeviceName = h.optString("sourceDeviceName"),
                                     isVideo = h.optBoolean("isVideo"),
-                                    isTollFree = h.optBoolean("isTollFree")
+                                    isTollFree = h.optBoolean("isTollFree"),
+                                    detail = h.optString("detail")
                                 )
                             )
                         }
@@ -6633,6 +6644,7 @@ class MainActivity : ComponentActivity() {
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Row(
+                                                    modifier = Modifier.weight(1f),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                                 ) {
@@ -6666,8 +6678,16 @@ class MainActivity : ComponentActivity() {
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = panelSecondaryText
                                                         )
+                                                        if (call.detail.isNotBlank()) {
+                                                            Text(
+                                                                text = call.detail,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = panelSecondaryText
+                                                            )
+                                                        }
                                                     }
                                                 }
+                                                Spacer(modifier = Modifier.width(12.dp))
                                                 Text(
                                                     text = historyTimeLabel(call.timestamp),
                                                     style = MaterialTheme.typography.bodyMedium,

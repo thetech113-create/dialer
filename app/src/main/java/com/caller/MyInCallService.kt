@@ -3696,6 +3696,26 @@ class MyInCallService : InCallService() {
                                     endedAtMs = nowMs
                                 )
                             )
+                            // What happened and why (user request 2026-12-03): Telecom's disconnect cause, kept for Recents.
+                            val cause = call.details?.disconnectCause
+                            val outcome = CallOutcomeRecord(
+                                number = phoneNumber,
+                                startedAtMs = knownStartMs,
+                                outgoing = direction == "OUTGOING",
+                                connectedAtMs = connectedAtMs ?: 0L,
+                                endedAtMs = nowMs,
+                                causeCode = cause?.code ?: 0,
+                                causeLabel = cause?.label?.toString().orEmpty(),
+                                causeDescription = cause?.description?.toString().orEmpty(),
+                                causeReason = cause?.reason.orEmpty()
+                            )
+                            CallOutcomeStore.record(this, outcome)
+                            Log.w(
+                                P2P_FORENSIC_TAG,
+                                "call_outcome direction=$direction code=${outcome.causeCode} reason=${outcome.causeReason} " +
+                                    "label=${outcome.causeLabel} description=${outcome.causeDescription} " +
+                                    "connected=${connectedAtMs != null} shown=\"${describeCallOutcome(outcome).short}\""
+                            )
                         }
                         RecentsBackgroundSync.schedule(this, callStartedAtMs, "onCallRemoved")
                     }
