@@ -6636,63 +6636,66 @@ class MainActivity : ComponentActivity() {
                                             shape = RoundedCornerShape(20.dp),
                                             color = panelBackground
                                         ) {
-                                            Row(
+                                            // The kind of call and its time on one line; what happened below it in full-width lines, so the text is not
+                                            // squeezed into a narrow column between the badge and the time (user screenshot 2026-12-03).
+                                            Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.weight(1f),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     RecentDirectionIcon(
                                                         callType = call.callType,
                                                         isVideo = call.isVideo,
                                                         isTollFree = call.isTollFree
                                                     )
-                                                    Column {
-                                                        Text(
-                                                            text = if (call.isBlocked) "Blocked" else call.typeString,
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                        if (call.sourceDeviceName.isNotBlank()) {
-                                                            Text(
-                                                                text = "From ${call.sourceDeviceName}",
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = panelSecondaryText
-                                                            )
-                                                        }
-                                                        if (call.simLabel.isNotBlank()) {
-                                                            Text(
-                                                                text = call.simLabel,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = panelSecondaryText
-                                                            )
-                                                        }
-                                                        Text(
-                                                            text = call.formattedDuration,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = panelSecondaryText
-                                                        )
-                                                        if (call.detail.isNotBlank()) {
-                                                            Text(
-                                                                text = call.detail,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = panelSecondaryText
-                                                            )
-                                                        }
-                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Text(
+                                                        text = if (call.isBlocked) "Blocked" else call.typeString,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Text(
+                                                        text = historyTimeLabel(call.timestamp),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = panelSecondaryText
+                                                    )
                                                 }
-                                                Spacer(modifier = Modifier.width(12.dp))
+                                                if (call.sourceDeviceName.isNotBlank()) {
+                                                    Text(
+                                                        text = "From ${call.sourceDeviceName}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = panelSecondaryText,
+                                                        modifier = Modifier.padding(top = 4.dp)
+                                                    )
+                                                }
+                                                if (call.simLabel.isNotBlank()) {
+                                                    Text(
+                                                        text = call.simLabel,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = panelSecondaryText,
+                                                        modifier = Modifier.padding(top = 4.dp)
+                                                    )
+                                                }
                                                 Text(
-                                                    text = historyTimeLabel(call.timestamp),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = panelSecondaryText
+                                                    text = call.formattedDuration,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = panelSecondaryText,
+                                                    modifier = Modifier.padding(top = 6.dp)
                                                 )
+                                                if (call.detail.isNotBlank()) {
+                                                    Text(
+                                                        text = call.detail,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = panelSecondaryText,
+                                                        modifier = Modifier.padding(top = 2.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
