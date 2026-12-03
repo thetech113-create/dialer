@@ -584,7 +584,6 @@ private fun formatCallDuration(durationSeconds: Long, callType: CallType): Strin
     return if (mins > 0) "Talked $mins min $secs sec" else "Talked $secs sec"
 }
 
-private fun callTypeToString(callType: String): String = callType
 
 private fun buildContactLookupMap(contacts: List<Contact>): Map<String, Contact> {
     val contactMap = linkedMapOf<String, Contact>()
@@ -629,7 +628,7 @@ private fun groupRecentCallsFor(context: Context, calls: List<RecentCall>): List
                 timestamp = it.timestamp, callType = it.callType, duration = it.duration,
                 formattedTime = formatTimestamp(it.timestamp),
                 formattedDuration = if (isBlockedCall) "Blocked" else formatCallDuration(it.duration, it.callType),
-                typeString = if (isBlockedCall) "Blocked" else callTypeToString(it.callType.name),
+                typeString = if (isBlockedCall) "Blocked" else callTypeLabel(it.callType),
                 isBlocked = isBlockedCall,
                 simLabel = it.simLabel,
                 sourceDeviceName = it.sourceDeviceName,
@@ -6670,7 +6669,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 Text(
-                                                    text = call.formattedTime,
+                                                    text = historyTimeLabel(call.timestamp),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = panelSecondaryText
                                                 )
@@ -6944,7 +6943,7 @@ class MainActivity : ComponentActivity() {
                         val isBlockedNumber = isPhoneNumberBlocked(groupedCall.phoneNumber)
                         val subtitleText = when {
                             lastCall == null -> ""
-                            else -> "${lastCall.formattedTime} - ${lastCall.formattedDuration}"
+                            else -> listOfNotNull(recentsRowTime(lastCall.timestamp), lastCall.formattedDuration).joinToString(" - ")
                         }
                         SwipeToCallContainer(
                             onSwipeCall = { onRecentCallClick(groupedCall.phoneNumber) },
@@ -7000,6 +6999,8 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                         if (lastCall != null) {
+                                            // A gap, so a long line under the name never runs into the time.
+                                            Spacer(modifier = Modifier.width(12.dp))
                                             Column(
                                                 horizontalAlignment = Alignment.End,
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -7010,7 +7011,7 @@ class MainActivity : ComponentActivity() {
                                                     isTollFree = lastCall.isTollFree || !isNumberVideoCallCapable(groupedCall.phoneNumber)
                                                 )
                                                 Text(
-                                                    text = lastCall.formattedTime,
+                                                    text = recentsDayLabel(lastCall.timestamp),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = recentSecondaryTextColor
                                                 )
@@ -7075,8 +7076,8 @@ class MainActivity : ComponentActivity() {
                     val showRowNumber = rowBucket.name != "Unknown" && titleText != formatPhoneNumberForDisplay(rowPhoneNumber)
                     // Unsaved rows say where the number is from ("India", "Bangalore, Karnataka"), like Google Phone.
                     val rowLocation = rememberNumberLocation(if (rowBucket.name == "Unknown") rowPhoneNumber else "")
-                    val subtitleText = remember(lastCall.formattedTime, lastCall.formattedDuration, showRowNumber, rowPhoneNumber, rowLocation) {
-                        val base = "${lastCall.formattedTime} - ${lastCall.formattedDuration}"
+                    val subtitleText = remember(lastCall.timestamp, lastCall.formattedDuration, showRowNumber, rowPhoneNumber, rowLocation) {
+                        val base = listOfNotNull(recentsRowTime(lastCall.timestamp), lastCall.formattedDuration).joinToString(" - ")
                         // Same person on two rows (two numbers): show which number this row is.
                         when {
                             showRowNumber -> "${formatPhoneNumberForDisplay(rowPhoneNumber)} · $base"
@@ -7159,6 +7160,8 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
+                                    // A gap, so a long line under the name never runs into the time.
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Column(
                                         horizontalAlignment = Alignment.End,
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -7169,7 +7172,7 @@ class MainActivity : ComponentActivity() {
                                             isTollFree = lastCall.isTollFree || !isNumberVideoCallCapable(rowPhoneNumber)
                                         )
                                         Text(
-                                            text = lastCall.formattedTime,
+                                            text = recentsDayLabel(lastCall.timestamp),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Normal,
                                             color = recentSecondaryTextColor
