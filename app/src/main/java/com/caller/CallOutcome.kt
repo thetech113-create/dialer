@@ -72,8 +72,9 @@ internal fun describeCallOutcome(r: CallOutcomeRecord): CallOutcomeText {
             CAUSE_CALL_PULLED -> "Moved to another device"
             else -> ""
         }
-        val short = listOf(talked, ender).filter { it.isNotBlank() }.joinToString(" · ")
-        return CallOutcomeText(short, detail("Answered after ${outcomeDurationText(waitSec)}", talked, ender))
+        // The Recents row says only how long; who ended it is in the person's history (the user 2026-12-03: every row the
+        // same size, one line each, so the row line stays short).
+        return CallOutcomeText(talked, detail("Answered after ${outcomeDurationText(waitSec)}", talked, ender))
     }
 
     val waited = "Waited ${outcomeDurationText(waitSec)}"

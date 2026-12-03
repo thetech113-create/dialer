@@ -55,11 +55,19 @@ class CallOutcomeTest {
         assertEquals("Answered on another device", describeCallOutcome(rec(false, ANSWERED_ELSEWHERE)).short)
     }
 
+    // The user 2026-12-03: every Recents row the same size, so its line says only how long; the person's history keeps who
+    // ended it.
     @Test
-    fun answeredCallsSayHowLongAndWhoEndedThem() {
-        assertEquals("Talked 2 min 5 sec · You hung up", describeCallOutcome(rec(true, LOCAL, connectAfterSec = 10, endAfterSec = 135)).short)
-        assertEquals("Talked 12 sec · They hung up", describeCallOutcome(rec(false, REMOTE, connectAfterSec = 5, endAfterSec = 17)).short)
-        assertEquals("Talked 40 sec · Call dropped", describeCallOutcome(rec(true, ERROR, connectAfterSec = 5, endAfterSec = 45)).short)
+    fun answeredCallsSayHowLongInRecentsAndWhoEndedThemInTheHistory() {
+        val hungUp = describeCallOutcome(rec(true, LOCAL, connectAfterSec = 10, endAfterSec = 135))
+        assertEquals("Talked 2 min 5 sec", hungUp.short)
+        assertTrue(hungUp.detail, hungUp.detail.endsWith("You hung up"))
+        val theyHungUp = describeCallOutcome(rec(false, REMOTE, connectAfterSec = 5, endAfterSec = 17))
+        assertEquals("Talked 12 sec", theyHungUp.short)
+        assertTrue(theyHungUp.detail, theyHungUp.detail.endsWith("They hung up"))
+        val dropped = describeCallOutcome(rec(true, ERROR, connectAfterSec = 5, endAfterSec = 45))
+        assertEquals("Talked 40 sec", dropped.short)
+        assertTrue(dropped.detail, dropped.detail.endsWith("Call dropped"))
     }
 
     @Test

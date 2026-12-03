@@ -63,8 +63,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -384,7 +382,6 @@ private fun mergeLiveRecentCallGroup(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentSubtitleLine(
     baseText: String,
@@ -392,29 +389,37 @@ private fun RecentSubtitleLine(
     deviceLabel: String = "",
     textColor: Color,
     simBadgeColor: Color,
-    simTextColor: Color
+    simTextColor: Color,
+    textStyle: TextStyle = MaterialTheme.typography.bodySmall
 ) {
     val badgeLabel = listOf(simLabel, deviceLabel).filter { it.isNotBlank() }.joinToString(" · ")
     if (badgeLabel.isBlank()) {
         if (baseText.isNotBlank()) {
             Text(
                 text = baseText,
-                style = MaterialTheme.typography.bodySmall,
-                color = textColor
+                style = textStyle,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         return
     }
 
-    FlowRow(
+    // One line, never wrapped (the user 2026-12-03: every person's row the same size): a long text ends with "…"
+    // and the SIM badge stays.
+    Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalAlignment = Alignment.CenterVertically
     ) {
         if (baseText.isNotBlank()) {
             Text(
                 text = baseText,
-                style = MaterialTheme.typography.bodySmall,
-                color = textColor
+                modifier = Modifier.weight(1f, fill = false),
+                style = textStyle,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Surface(
@@ -6770,7 +6775,8 @@ class MainActivity : ComponentActivity() {
     private fun RecentDirectionIcon(
         callType: CallType,
         isVideo: Boolean = false,
-        isTollFree: Boolean = false
+        isTollFree: Boolean = false,
+        iconSize: Dp = 20.dp
     ) {
         val isDarkRecentTheme = isSystemInDarkTheme()
         val (icon, tint) = when (callType) {
@@ -6802,14 +6808,14 @@ class MainActivity : ComponentActivity() {
                     imageVector = Icons.Default.Videocam,
                     contentDescription = "Video Call",
                     tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             }
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
     }
@@ -7099,22 +7105,16 @@ class MainActivity : ComponentActivity() {
                     }
                     val lastCall = rowCallHistory.first()
                     val isBlockedNumber = isPhoneNumberBlocked(rowPhoneNumber)
-                    val titleWithCount = remember(titleText, bucketSize) {
-                        if (bucketSize > 1) "$titleText ($bucketSize)" else titleText
-                    }
                     // Saved names always show the number too; unsaved rows already show it as the title.
                     val showRowNumber = rowBucket.name != "Unknown" && titleText != formatPhoneNumberForDisplay(rowPhoneNumber)
                     // Unsaved rows say where the number is from ("India", "Bangalore, Karnataka"), like Google Phone.
                     val rowLocation = rememberNumberLocation(if (rowBucket.name == "Unknown") rowPhoneNumber else "")
-                    val subtitleText = remember(lastCall.timestamp, lastCall.formattedDuration, showRowNumber, rowPhoneNumber, rowLocation) {
-                        val base = listOfNotNull(recentsRowTime(lastCall.timestamp), lastCall.formattedDuration).joinToString(" - ")
-                        // Same person on two rows (two numbers): show which number this row is.
-                        when {
-                            showRowNumber -> "${formatPhoneNumberForDisplay(rowPhoneNumber)} · $base"
-                            rowLocation.isNotBlank() -> "$rowLocation · $base"
-                            else -> base
-                        }
-                    }
+                    // Two fixed lines under the name (the user 2026-12-03: every person's row the same size). Line one is who:
+                    // the number for a saved name (the same person can have two rows, one per number), else where the number is from.
+                    val whoLine = if (showRowNumber) formatPhoneNumberForDisplay(rowPhoneNumber) else rowLocation
+                    // Line two is what happened. On an older row the time goes under the day on the right, so this line
+                    // fits on a narrow phone (the user's is about 385 dp wide).
+                    val whatLine = lastCall.formattedDuration
                     val cardShape = oneUiGroupRowShape(isFirstInSection, isLastInSection)
                     val canExpandHistory = bucketSize > 1
                     val showAllHistory = expandedHistoryByGroup[groupKey] == true
@@ -7165,22 +7165,56 @@ class MainActivity : ComponentActivity() {
                                         onDelete = { deleteRecentIfOwn(rowBucket, onDeleteRecentCall) }
                                     )
                                     Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = titleWithCount,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = recentPrimaryTextColor
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                    // The name and its two lines are as tall as the circle beside them, and every row is
+                                    // the same height: a row with one line has it centred in the same space.
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 66.dp),
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        // A long name ends with "…" but its call count stays in view.
+                                        val titleStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = titleText,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                style = titleStyle,
+                                                fontWeight = FontWeight.Medium,
+                                                color = recentPrimaryTextColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (bucketSize > 1) {
+                                                Text(
+                                                    text = " ($bucketSize)",
+                                                    style = titleStyle,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = recentPrimaryTextColor,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         RecentSubtitleLine(
-                                            baseText = subtitleText,
+                                            baseText = whoLine,
                                             simLabel = lastCall.simLabel,
                                             deviceLabel = lastCall.sourceDeviceName,
                                             textColor = recentSecondaryTextColor,
                                             simBadgeColor = recentCardBorderColor.copy(alpha = 0.18f),
-                                            simTextColor = recentPrimaryTextColor
+                                            simTextColor = recentPrimaryTextColor,
+                                            textStyle = MaterialTheme.typography.bodyMedium
                                         )
+                                        if (whatLine.isNotBlank()) {
+                                            Text(
+                                                text = whatLine,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = recentSecondaryTextColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         if (showAllHistory && !showRowNumber) {
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
@@ -7192,21 +7226,34 @@ class MainActivity : ComponentActivity() {
                                     }
                                     // A gap, so a long line under the name never runs into the time.
                                     Spacer(modifier = Modifier.width(12.dp))
+                                    // Lined up with the lines on the left: the arrow by the name, the day (or today's
+                                    // time) by line one, an older call's time by line two.
                                     Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        modifier = Modifier.align(if (whoLine.isNotBlank() || lastCall.simLabel.isNotBlank() || lastCall.sourceDeviceName.isNotBlank()) Alignment.Top else Alignment.CenterVertically),
+                                        horizontalAlignment = Alignment.End
                                     ) {
                                         RecentDirectionIcon(
                                             callType = lastCall.callType,
                                             isVideo = lastCall.isVideo,
-                                            isTollFree = lastCall.isTollFree || !isNumberVideoCallCapable(rowPhoneNumber)
+                                            isTollFree = lastCall.isTollFree || !isNumberVideoCallCapable(rowPhoneNumber),
+                                            iconSize = 24.dp
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = recentsDayLabel(lastCall.timestamp),
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
                                             fontWeight = FontWeight.Normal,
-                                            color = recentSecondaryTextColor
+                                            color = recentSecondaryTextColor,
+                                            maxLines = 1
                                         )
+                                        recentsRowTime(lastCall.timestamp)?.let { time ->
+                                            Text(
+                                                text = time,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = recentSecondaryTextColor,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }

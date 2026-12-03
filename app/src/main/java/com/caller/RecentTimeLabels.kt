@@ -34,7 +34,7 @@ internal fun recentsDayLabel(
     }
 }
 
-/** The time for the row's own line: only when the right side shows a day instead of the time, so it is never shown twice. */
+/** An older call's time, shown under its day on the right of the row; null today, when the right side already shows the time. */
 internal fun recentsRowTime(
     timestamp: Long,
     nowMs: Long = System.currentTimeMillis(),
