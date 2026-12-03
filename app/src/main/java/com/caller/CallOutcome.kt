@@ -58,7 +58,9 @@ internal fun describeCallOutcome(r: CallOutcomeRecord): CallOutcomeText {
     val waitSec = (((if (connected) r.connectedAtMs else r.endedAtMs) - r.startedAtMs) / 1000L).coerceAtLeast(0L)
     val talkSec = if (connected) ((r.endedAtMs - r.connectedAtMs) / 1000L).coerceAtLeast(0L) else 0L
     val phoneSays = listOf(r.causeDescription, r.causeLabel).firstOrNull { it.isNotBlank() }
-    val fromPhone = listOfNotNull(phoneSays?.let { "Phone says: $it" }, r.causeReason.takeIf { it.isNotBlank() }?.let { "Reason: $it" })
+    // Only the phone's own sentence is shown. Its reason code ("Oplus_LocalQuickDisconnected, LOCAL") is not for people
+    // (user 2026-12-03); it stays in the call_outcome log line.
+    val fromPhone = listOfNotNull(phoneSays?.let { "Phone says: $it" })
     fun detail(vararg parts: String) = (parts.filter { it.isNotBlank() } + fromPhone).joinToString(" · ")
 
     if (connected) {

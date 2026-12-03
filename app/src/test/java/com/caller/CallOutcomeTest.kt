@@ -71,7 +71,10 @@ class CallOutcomeTest {
         val failed = describeCallOutcome(rec(true, ERROR, endAfterSec = 2, description = "Number not reachable", reason = "IMS_SIP_NOT_FOUND"))
         assertEquals("Couldn't connect", failed.short)
         assertTrue(failed.detail, failed.detail.contains("Phone says: Number not reachable"))
-        assertTrue(failed.detail, failed.detail.contains("IMS_SIP_NOT_FOUND"))
+        // The user 2026-12-03: "Reason: Oplus_LocalQuickDisconnected, LOCAL" is not for people; it stays in the log only.
+        assertEquals(false, failed.detail.contains("IMS_SIP_NOT_FOUND"))
+        val oppo = describeCallOutcome(rec(false, LOCAL, connectAfterSec = 6, endAfterSec = 238, reason = "Oplus_LocalQuickDisconnected, LOCAL"))
+        assertEquals("Answered after 6 sec · Talked 3 min 52 sec · You hung up", oppo.detail)
         val cancelled = describeCallOutcome(rec(true, LOCAL, endAfterSec = 8))
         assertEquals("Waited 8 sec · You ended it before it was answered", cancelled.detail)
     }
