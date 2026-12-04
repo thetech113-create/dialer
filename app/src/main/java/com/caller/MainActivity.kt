@@ -6314,7 +6314,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun RecentInitialBadge(name: String, modifier: Modifier = Modifier, phoneNumber: String? = null, size: Dp = 54.dp) {
+    private fun RecentInitialBadge(name: String, modifier: Modifier = Modifier, phoneNumber: String? = null, size: Dp = 54.dp, opticalCentre: Boolean = false) {
         val badgeColor = remember(name, phoneNumber, uiState.contacts) { getAvatarColor(name, phoneNumber) }
         val initialLetter = remember(name) { avatarInitial(name) }
         Box(
@@ -6324,7 +6324,10 @@ class MainActivity : ComponentActivity() {
                 .background(badgeColor),
             contentAlignment = Alignment.Center
         ) {
-            if (initialLetter != null) {
+            if (initialLetter != null && opticalCentre) {
+                // The Recents list: the letter optically centred (RecentBadgeInitial.kt).
+                OpticallyCentredInitial(initialLetter, avatarLetterSp(size.value).sp, Color.White)
+            } else if (initialLetter != null) {
                 Text(
                     text = initialLetter.toString(),
                     color = Color.White,
@@ -6371,7 +6374,7 @@ class MainActivity : ComponentActivity() {
                     .clip(CircleShape)
                     .clickable { showActionPanel = true }
             ) {
-                RecentInitialBadge(name = safeName, phoneNumber = phoneNumber)
+                RecentInitialBadge(name = safeName, phoneNumber = phoneNumber, opticalCentre = true)
             }
 
             if (showActionPanel) {
@@ -6942,7 +6945,7 @@ class MainActivity : ComponentActivity() {
                                         .padding(horizontal = 18.dp, vertical = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    RecentInitialBadge(entry.name)
+                                    RecentInitialBadge(entry.name, opticalCentre = true)
                                     Spacer(modifier = Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
