@@ -83,4 +83,20 @@ class SettingsPagesTest {
         assertTrue(code.contains("val pcQuestion = LinkState.pairRequest"))
         assertTrue(code.contains("shouldPromptForNumber(context, it)"))
     }
+
+    // The user 2026-12-04: tapping "Waiting for your PC" opened a Messages page. The notification sent MainActivity an intent
+    // with no action, and MainActivity sends such an intent to Messages. It now names the PC page.
+    @Test
+    fun thePcNotificationOpensTheWindowsPcPage() {
+        assertEquals(SettingsPage.PC, settingsPageForAction(ACTION_OPEN_PC_LINK))
+        assertNull("no action: not the PC page", settingsPageForAction(null))
+        assertNull(settingsPageForAction(""))
+        assertNull(settingsPageForAction("OPEN_RECENTS"))
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val service = File(folder, "LinkService.kt").readText()
+        assertTrue("the notification names the PC page", service.contains("Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_PC_LINK)"))
+        assertEquals("one tap intent, used by both PC notifications", 2, Regex("setContentIntent[(]openAppIntent[(][)][)]").findAll(service).count())
+        val main = File(folder, "MainActivity.kt").readText()
+        assertTrue("MainActivity opens it", main.contains("settingsPageRequest = settingsPageForAction(intent.action)"))
+    }
 }

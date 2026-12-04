@@ -30,6 +30,8 @@ const val CALL_UI_EXTRA_SIM_LABEL = "CALL_UI_EXTRA_SIM_LABEL"
 const val CALL_UI_EXTRA_SESSION_ID = "CALL_UI_EXTRA_SESSION_ID"
 const val POWER_END_RECOVERY_ACTION = "POWER_END_RECOVERY"
 const val POWER_END_RECOVERY_PHONE_EXTRA = "POWER_END_RECOVERY_PHONE_EXTRA"
+// The PC link notification opens the PC page in Settings. Without an action MainActivity sent it to Messages (2026-12-04).
+const val ACTION_OPEN_PC_LINK = "com.caller.OPEN_PC_LINK"
 
 data class IncomingCallUiDecision(
     val allowFullScreen: Boolean,

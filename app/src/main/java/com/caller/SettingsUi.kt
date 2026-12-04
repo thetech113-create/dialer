@@ -82,6 +82,9 @@ internal enum class SettingsPage(val title: String) {
 }
 
 /** The page that asks a waiting question: pairing with a phone or this phone's new number first, then a PC; else null. */
+/** The Settings page an intent asks MainActivity to open: the PC link notification opens the Windows PC page. */
+internal fun settingsPageForAction(action: String?): SettingsPage? = if (action == ACTION_OPEN_PC_LINK) SettingsPage.PC else null
+
 internal fun pageForQuestions(phone: Boolean, pc: Boolean): SettingsPage? = when {
     phone -> SettingsPage.PHONES
     pc -> SettingsPage.PC

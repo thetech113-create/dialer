@@ -1006,6 +1006,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var sharedPreferences: SharedPreferences
     private var uiState by mutableStateOf(AppGlobalState())
+    // A Settings page to open, asked for by an intent (the PC link notification).
+    private var settingsPageRequest by mutableStateOf<SettingsPage?>(null)
     
     private var googleSyncObserver: ContentObserver? = null
     private var isGoogleSyncObserverRegistered = false
@@ -3822,6 +3824,10 @@ class MainActivity : ComponentActivity() {
                         body = extractSmsBody(intent)
                     )
                 }
+                ACTION_OPEN_PC_LINK -> {
+                    uiState = uiState.copy(selectedTab = TAB_SETTINGS, recentDialpadVisible = false)
+                    settingsPageRequest = settingsPageForAction(intent.action)
+                }
                 "OPEN_RECENTS" -> {
                     uiState = uiState.copy(
                         selectedTab = TAB_RECENTS,
@@ -4948,7 +4954,9 @@ class MainActivity : ComponentActivity() {
                     activity = this@MainActivity,
                     onRequestDefaultDialer = { requestDefaultDialerRole() },
                     onRequestCallScreeningRole = { requestCallScreeningRoleIfNeeded() },
-                    onRequestDefaultSms = { requestDefaultSmsRole() }
+                    onRequestDefaultSms = { requestDefaultSmsRole() },
+                    requestedPage = settingsPageRequest,
+                    onRequestedPageShown = { settingsPageRequest = null }
                 )
             }
             }

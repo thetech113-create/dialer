@@ -498,8 +498,9 @@ class LinkService : Service(), LinkServer.Listener {
         }
     }
 
+    // Opens the Windows PC page in Settings. An intent with no action is sent to Messages by MainActivity.
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java),
+        this, 0, Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_PC_LINK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

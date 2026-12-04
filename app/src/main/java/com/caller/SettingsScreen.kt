@@ -82,14 +82,23 @@ private const val PAGE_OUT_MS = 105
 
 /** Settings: a short list, and one page for every section. */
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     context: Context,
     activity: Activity,
     onRequestDefaultDialer: () -> Unit,
     onRequestCallScreeningRole: () -> Boolean,
-    onRequestDefaultSms: () -> Unit
+    onRequestDefaultSms: () -> Unit,
+    requestedPage: SettingsPage? = null,
+    onRequestedPageShown: () -> Unit = {}
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+    // A page asked for from outside Settings (the PC link notification).
+    LaunchedEffect(requestedPage) {
+        requestedPage?.let {
+            page = it
+            onRequestedPageShown()
+        }
+    }
     val pageStates = rememberSaveableStateHolder()
     fun readPermissions() = permissionItems(context, activity, onRequestDefaultDialer, onRequestCallScreeningRole, onRequestDefaultSms)
     var permissions by remember { mutableStateOf(readPermissions()) }
