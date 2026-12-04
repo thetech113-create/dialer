@@ -55,6 +55,7 @@ class CallAudio(
         }
         savedSpeaker = audio.isSpeakerphoneOn
         savedMode = audio.mode
+        CallAudioRouteLog.requested(android.telecom.CallAudioState.ROUTE_SPEAKER, "pc_audio_relay_start")
         requestSpeaker()
 
         val format = AudioFormat.Builder()
@@ -196,6 +197,12 @@ class CallAudio(
         savedMode = null
         // The call may have ended while the relay ran: then put the phone back to normal, not to the call's mode.
         val callLive = MyInCallService.getInstance()?.hasActiveCall() == true
+        if (callLive) {
+            CallAudioRouteLog.requested(
+                if (speaker) android.telecom.CallAudioState.ROUTE_SPEAKER else android.telecom.CallAudioState.ROUTE_EARPIECE,
+                "pc_audio_relay_stop"
+            )
+        }
         try {
             audio.isSpeakerphoneOn = speaker && callLive
             audio.mode = if (callLive) mode else AudioManager.MODE_NORMAL

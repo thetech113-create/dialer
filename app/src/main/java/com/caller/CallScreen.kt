@@ -2244,7 +2244,7 @@ class CallActivity : ComponentActivity() {
                         }},
                         onToggleSpeaker = { toggleSpeaker(this, renderState.isSpeakerOn) { newSpeakerState ->
                             val route = speakerToggleRoute(newSpeakerState)
-                            MyInCallService.getInstance()?.setCallAudioRoute(route)
+                            MyInCallService.getInstance()?.setCallAudioRoute(route, "call_screen_speaker_button")
                         }},
                         onSelectAudioRoute = { route ->
                             selectAudioRoute(route)
@@ -2409,7 +2409,7 @@ fun toggleSpeaker(context: Context, currentSpeakerState: Boolean, onSpeakerChang
     onSpeakerChanged(newSpeakerState)
     try {
         val route = speakerToggleRoute(newSpeakerState)
-        MyInCallService.getInstance()?.setCallAudioRoute(route)
+        MyInCallService.getInstance()?.setCallAudioRoute(route, "speaker_toggle")
     } catch (e: Exception) {
         onSpeakerChanged(currentSpeakerState)
     }
@@ -2424,7 +2424,7 @@ internal fun speakerToggleRoute(speakerOn: Boolean): Int =
 
 fun selectAudioRoute(route: Int) {
     try {
-        MyInCallService.getInstance()?.setCallAudioRoute(route)
+        MyInCallService.getInstance()?.setCallAudioRoute(route, "call_screen_route_picker")
     } catch (_: Exception) {
     }
 }
@@ -2675,6 +2675,7 @@ fun CallingScreen(
                 val distance = event.values.firstOrNull() ?: maxRange
                 val isRawNear = distance < maxRange && distance < 5f
                 isProximityNear = isRawNear
+                CallAudioRouteLog.proximityNear = isRawNear
 
                 if (!shouldEnableProximity) {
                     releaseWakeLock("controller_disabled", armTouchGuard = false)
@@ -2718,6 +2719,7 @@ fun CallingScreen(
             } catch (_: Exception) {
             }
             isProximityNear = false
+            CallAudioRouteLog.proximityNear = null
             releaseWakeLock("dispose", armTouchGuard = false)
         }
     }

@@ -2570,7 +2570,9 @@ class MyInCallService : InCallService() {
                 callDisplayResolutionCache.clear()
             }
 
-            fun setCallAudioRoute(route: Int) {
+            fun setCallAudioRoute(route: Int, source: String) {
+                // Logged, so a route change the app did not ask for can be told apart (CallAudioRouteLog.kt).
+                CallAudioRouteLog.requested(route, source)
                 // This calls the native InCallService.setAudioRoute() method safely
                 super.setAudioRoute(route)
             }
@@ -2726,7 +2728,7 @@ class MyInCallService : InCallService() {
                     Constants.ACTION_SPEAKER_CALL -> {
                         val currentSpeaker = getCurrentCallStateFromSync().isSpeakerOn
                         val nextRoute = speakerToggleRoute(speakerOn = !currentSpeaker)
-                        setCallAudioRoute(nextRoute)
+                        setCallAudioRoute(nextRoute, "notification_speaker_service")
                         startNotificationRepost(forceRefresh = true)
                     }
                     ACTION_DISCONNECT_CALL -> disconnectCall()
@@ -3241,6 +3243,8 @@ class MyInCallService : InCallService() {
             @Suppress("UseFullScreenIntent")
             override fun onCallAdded(call: Call) {
                 boundByTelecom = true
+                // The first call of a session starts from no known audio route.
+                if (getLiveCalls().none { it !== call }) CallAudioRouteLog.reset()
                 // A real call reached Telecom: record it so a dialed call that never starts can be told apart.
                 lastCallAddedElapsedRealtime = SystemClock.elapsedRealtime()
                 // A newly added Telecom call begins a new session and may use the bubble again.
@@ -3768,6 +3772,10 @@ class MyInCallService : InCallService() {
             @Deprecated("Deprecated in Java")
             override fun onCallAudioStateChanged(audioState: CallAudioState?) {
                 super.onCallAudioStateChanged(audioState)
+                audioState?.let { state ->
+                    val screenOn = runCatching { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrNull()
+                    CallAudioRouteLog.reported(state.route, screenOn) { getForegroundPackageName(10 * 60 * 1000L) }
+                }
                 syncCalls()
             }
 

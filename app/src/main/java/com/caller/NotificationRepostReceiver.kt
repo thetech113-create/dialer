@@ -51,7 +51,7 @@ class NotificationRepostReceiver : BroadcastReceiver() {
             Constants.ACTION_SPEAKER_CALL -> {
                 val currentSpeaker = inCallService?.getCurrentCallStateFromSync()?.isSpeakerOn == true
                 val nextRoute = speakerToggleRoute(speakerOn = !currentSpeaker)
-                inCallService?.setCallAudioRoute(nextRoute)
+                inCallService?.setCallAudioRoute(nextRoute, "notification_speaker_button")
             }
             Constants.ACTION_NOTIFICATION_DISMISSED -> {
                 val phoneNumber = intent.getStringExtra("PHONE_NUMBER").orEmpty()
