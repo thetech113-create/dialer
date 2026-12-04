@@ -395,32 +395,19 @@ private fun RecentSubtitleLine(
     val badgeLabel = listOf(simLabel, deviceLabel).filter { it.isNotBlank() }.joinToString(" · ")
     if (badgeLabel.isBlank()) {
         if (baseText.isNotBlank()) {
-            Text(
-                text = baseText,
-                style = textStyle,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            FitText(baseText, textStyle, textStyle.fontSize * 0.8f, textColor)
         }
         return
     }
 
-    // One line, never wrapped (the user 2026-12-03: every person's row the same size): a long text ends with "…"
-    // and the SIM badge stays.
+    // One line (the user 2026-12-03: every person's row the same size), never cut off with "…" (2026-12-04): a long
+    // text gets a little smaller to fit beside the SIM badge.
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (baseText.isNotBlank()) {
-            Text(
-                text = baseText,
-                modifier = Modifier.weight(1f, fill = false),
-                style = textStyle,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            FitText(baseText, textStyle, textStyle.fontSize * 0.8f, textColor, Modifier.weight(1f, fill = false))
         }
         Surface(
             shape = RoundedCornerShape(999.dp),
@@ -7184,29 +7171,15 @@ class MainActivity : ComponentActivity() {
                                             .heightIn(min = 66.dp),
                                         verticalArrangement = Arrangement.Center
                                     ) {
-                                        // A long name ends with "…" but its call count stays in view.
-                                        val titleStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = titleText,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                                style = titleStyle,
-                                                fontWeight = FontWeight.Medium,
-                                                color = recentPrimaryTextColor,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (bucketSize > 1) {
-                                                Text(
-                                                    text = " ($bucketSize)",
-                                                    style = titleStyle,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = recentPrimaryTextColor,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        }
+                                        // The whole name and its call count, never cut off with "…" (the user 2026-12-04): a
+                                        // long one gets a little smaller to fit (FitText.kt).
+                                        FitText(
+                                            text = if (bucketSize > 1) "$titleText ($bucketSize)" else titleText,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                                            minFontSize = 18.sp * 0.8f,
+                                            color = recentPrimaryTextColor,
+                                            fontWeight = FontWeight.Medium
+                                        )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         RecentSubtitleLine(
                                             baseText = whoLine,
@@ -7218,13 +7191,7 @@ class MainActivity : ComponentActivity() {
                                             textStyle = MaterialTheme.typography.bodyMedium
                                         )
                                         if (whatLine.isNotBlank()) {
-                                            Text(
-                                                text = whatLine,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = recentSecondaryTextColor,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            FitText(whatLine, MaterialTheme.typography.bodyMedium, 14.sp * 0.8f, recentSecondaryTextColor)
                                         }
                                         if (showAllHistory && !showRowNumber) {
                                             Spacer(modifier = Modifier.height(4.dp))
