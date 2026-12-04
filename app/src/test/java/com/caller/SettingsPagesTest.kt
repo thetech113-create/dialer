@@ -99,4 +99,15 @@ class SettingsPagesTest {
         val main = File(folder, "MainActivity.kt").readText()
         assertTrue("MainActivity opens it", main.contains("settingsPageRequest = settingsPageForAction(intent.action)"))
     }
+
+    // The user 2026-12-04: the blocked numbers dialog looked poor; it is a page in the Settings look, back returns to Profile.
+    @Test
+    fun blockedNumbersArePageNotADialog() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val main = File(folder, "MainActivity.kt").readText()
+        assertTrue(main.contains("private fun BlockedNumbersPage("))
+        assertTrue("opened from Profile", main.contains("BlockedNumbersPage(\n") || main.contains("BlockedNumbersPage(\r\n"))
+        assertTrue("no dialog any more", !main.contains("title = { Text(\"Blocked numbers\") }"))
+        assertTrue("the back key closes it", main.contains("BackHandler(onBack = onBack)"))
+    }
 }

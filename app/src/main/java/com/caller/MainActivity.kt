@@ -46,6 +46,7 @@ import android.view.KeyEvent
 import android.view.Window
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8083,7 +8084,7 @@ class MainActivity : ComponentActivity() {
         var isEditing by remember(uiState.profileName) { mutableStateOf(myName.isEmpty()) }
         var showConfirmDialog by remember { mutableStateOf(false) }
         var tempName by remember { mutableStateOf("") }
-        var showBlockedNumbersDialog by remember { mutableStateOf(false) }
+        var showBlockedNumbersPage by remember { mutableStateOf(false) }
         var blockedNumbers by remember { mutableStateOf(emptyList<String>()) }
         val refreshBlockedNumbers = {
             blockedNumbers = getBlockedPhoneNumbers()
@@ -8096,7 +8097,24 @@ class MainActivity : ComponentActivity() {
         // The Settings look (2026-12-02): the large title, then the picture and name, then rounded groups.
         val palette = oneUiColors()
         val savedName = prefs.getString("my_name", "").orEmpty()
-        val blockedCount = remember(showBlockedNumbersDialog) { getBlockedPhoneNumbers().size }
+        val blockedCount = remember(showBlockedNumbersPage) { getBlockedPhoneNumbers().size }
+        // A page of its own in the Settings look (the user 2026-12-04: the dialog looked poor); back returns to Profile.
+        if (showBlockedNumbersPage) {
+            BlockedNumbersPage(
+                numbers = blockedNumbers,
+                onUnblock = { number ->
+                    if (removePhoneNumberFromBlocklist(number)) {
+                        blockedNumbers = blockedNumbers.filterNot { normalizePhoneNumber(it) == normalizePhoneNumber(number) }
+                        refreshRecentCalls(withDelay = false)
+                        showSuccess("${formatPhoneNumberForDisplay(number)} unblocked")
+                    } else {
+                        showError("Unable to unblock this number")
+                    }
+                },
+                onBack = { showBlockedNumbersPage = false }
+            )
+            return
+        }
         SettingsPageFrame("Profile", onBack = null, subtitle = if (savedName.isNotBlank()) "Caller ID is on" else "Set your name") {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
@@ -8196,7 +8214,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onClick = {
                         refreshBlockedNumbers()
-                        showBlockedNumbersDialog = true
+                        showBlockedNumbersPage = true
                     },
                     icon = Icons.Default.Block,
                     iconColor = Color(0xFFE5484D)
@@ -8230,86 +8248,64 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { TextButton(onClick = { showConfirmDialog = false; myName = prefs.getString("my_name", "") ?: "" }) { Text("Cancel") } }
             )
         }
+    }
 
-        if (showBlockedNumbersDialog) {
-            AlertDialog(
-                onDismissRequest = { showBlockedNumbersDialog = false },
-                title = { Text("Blocked numbers") },
-                text = {
-                    if (blockedNumbers.isEmpty()) {
-                        Text(
-                            text = "No blocked numbers yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(blockedNumbers, key = { it }) { blockedNumber ->
-                                val displayName = uiState.contacts.firstOrNull {
-                                    normalizePhoneNumber(it.phoneNumber) == normalizePhoneNumber(blockedNumber)
-                                }?.name
-                                    ?.let(::sanitizeDisplayNameForUi)
-                                    ?.takeIf { it.isNotBlank() }
-
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            if (!displayName.isNullOrBlank()) {
-                                                Text(
-                                                    text = displayName,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                            }
-                                            Text(
-                                                text = formatPhoneNumberForDisplay(blockedNumber),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                if (removePhoneNumberFromBlocklist(blockedNumber)) {
-                                                    blockedNumbers = blockedNumbers.filterNot {
-                                                        normalizePhoneNumber(it) == normalizePhoneNumber(blockedNumber)
-                                                    }
-                                                    refreshRecentCalls(withDelay = false)
-                                                    showSuccess("${formatPhoneNumberForDisplay(blockedNumber)} unblocked")
-                                                } else {
-                                                    showError("Unable to unblock this number")
-                                                }
-                                            }
-                                        ) {
-                                            Text("Unblock")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showBlockedNumbersDialog = false }) {
-                        Text("Close")
+    /** The blocked numbers: one rounded group, each row with its circle, name or number, and Unblock. */
+    @Composable
+    private fun BlockedNumbersPage(numbers: List<String>, onUnblock: (String) -> Unit, onBack: () -> Unit) {
+        BackHandler(onBack = onBack)
+        val palette = oneUiColors()
+        SettingsPageFrame(
+            "Blocked numbers",
+            onBack = onBack,
+            subtitle = when (numbers.size) {
+                0 -> "None"
+                1 -> "1 number"
+                else -> "${numbers.size} numbers"
+            }
+        ) {
+            if (numbers.isEmpty()) {
+                Text(
+                    "Numbers you block from Recents are listed here.",
+                    color = palette.textSecondary,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            } else {
+                SettingsGroup {
+                    numbers.forEachIndexed { index, number ->
+                        if (index > 0) SettingsDivider(afterIcon = true)
+                        BlockedNumberRow(number, onUnblock)
                     }
                 }
-            )
+            }
+        }
+    }
+
+    @Composable
+    private fun BlockedNumberRow(number: String, onUnblock: (String) -> Unit) {
+        val palette = oneUiColors()
+        val shownNumber = formatPhoneNumberForDisplay(number)
+        val name = uiState.contacts.firstOrNull { normalizePhoneNumber(it.phoneNumber) == normalizePhoneNumber(number) }
+            ?.name?.let(::sanitizeDisplayNameForUi)?.takeIf { it.isNotBlank() }
+        // A saved name shows its number under it; a bare number shows where it is from.
+        val place = rememberNumberLocation(if (name == null) number else "")
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RecentInitialBadge(name = name ?: number, phoneNumber = number, size = 42.dp, opticalCentre = true)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                FitText(name ?: shownNumber, TextStyle(fontSize = 17.sp, lineHeight = 22.sp), 17.sp * 0.8f, palette.textPrimary)
+                val second = if (name != null) shownNumber else place
+                if (second.isNotBlank()) {
+                    FitText(second, TextStyle(fontSize = 13.sp, lineHeight = 18.sp), 13.sp * 0.8f, palette.textSecondary)
+                }
+            }
+            TextButton(onClick = { onUnblock(number) }) {
+                Text("Unblock", color = OneUi.Blue, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
         }
     }
 
