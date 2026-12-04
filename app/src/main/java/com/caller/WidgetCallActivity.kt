@@ -28,7 +28,7 @@ class WidgetCallActivity : Activity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED ||
             !DualSimFixes.hasRequiredSubscriptionPermissions(this)
         ) {
-            routeToMainActivity()
+            routeToMainActivity(phoneNumber)
             return
         }
 
@@ -74,7 +74,7 @@ class WidgetCallActivity : Activity() {
         } catch (e: SecurityException) {
             Log.w("OutgoingCallAudit", "widget_sim_detection_failed reason=security_exception error=${e.message}")
             releaseAttempt("security_exception")
-            routeToMainActivity()
+            routeToMainActivity(phoneNumber)
         } catch (e: IllegalStateException) {
             Log.e("OutgoingCallAudit", "widget_sim_detection_failed reason=illegal_state error=${e.message}", e)
             releaseAttempt("illegal_state")
@@ -82,7 +82,7 @@ class WidgetCallActivity : Activity() {
         } catch (e: Exception) {
             Log.e("OutgoingCallAudit", "widget_call_failed reason=unexpected error=${e.message}", e)
             releaseAttempt("unexpected_error")
-            routeToMainActivity()
+            routeToMainActivity(phoneNumber)
         }
     }
 
@@ -130,8 +130,12 @@ class WidgetCallActivity : Activity() {
         finishTask()
     }
 
-    private fun routeToMainActivity() {
+    // The widget could not call: open the keypad with the number, one tap from calling. An intent with no action would
+    // open Messages (MainActivity sends those there).
+    private fun routeToMainActivity(phoneNumber: String) {
         startActivity(Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_DIAL
+            data = Uri.fromParts("tel", phoneNumber, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         })
         finishTask()
