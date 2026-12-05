@@ -89,7 +89,7 @@ object InCallServiceEnhancements {
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setVibrate(longArrayOf(0, 1000, 1000, 1000))
             .setSound(null) // Let InCallService handle ringing
-            .setSmallIcon(android.R.drawable.ic_menu_call)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .build()
     }
 
@@ -265,7 +265,7 @@ class ProcessWarmupService : Service() {
             .setContentText("Prepared for incoming calls")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setSmallIcon(android.R.drawable.ic_menu_call)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .build()
 
         if (Build.VERSION.SDK_INT >= 35) {  // Android 15+ (API 35)

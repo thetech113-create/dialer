@@ -116,7 +116,7 @@ object ForegroundServiceFixes {
         return NotificationCompat.Builder(context, CALL_SERVICE_CHANNEL_ID)
             .setContentTitle("Ongoing Call")
             .setContentText("Call with $phoneNumber")
-            .setSmallIcon(android.R.drawable.ic_menu_call)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

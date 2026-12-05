@@ -105,7 +105,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
             )
 
             val builder = NotificationCompat.Builder(context, MMS_NOTIFICATION_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_send)
+                .setSmallIcon(R.drawable.ic_stat_message)
                 .setContentTitle(contactName)
                 .setContentText(messageText)
                 .setAutoCancel(true)

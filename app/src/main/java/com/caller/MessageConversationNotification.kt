@@ -40,7 +40,7 @@ internal fun applyMessageConversationStyle(
     timestampMs: Long,
     openIntent: Intent
 ): Boolean = try {
-    val logo = IconCompat.createWithResource(context, R.drawable.ic_messages_launcher)
+    val logo = IconCompat.createWithResource(context, R.drawable.ic_message_conversation)
     val sender = Person.Builder().setName(title).setKey(address).setIcon(logo).build()
     val shortcutId = messageShortcutId(address)
     ShortcutManagerCompat.pushDynamicShortcut(

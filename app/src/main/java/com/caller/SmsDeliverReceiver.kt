@@ -188,7 +188,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val finalNotificationText = if (spamVerdict.isPotentialSpam) "[Spam Warning] $notificationText" else notificationText
 
             val builder = NotificationCompat.Builder(context, SMS_NOTIFICATION_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_send)
+                .setSmallIcon(R.drawable.ic_stat_message)
                 .setContentTitle(finalTitle)
                 .setContentText(finalNotificationText)
                 .setStyle(
@@ -204,7 +204,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(
                     NotificationCompat.Builder(context, SMS_NOTIFICATION_CHANNEL_ID)
-                        .setSmallIcon(android.R.drawable.ic_menu_send)
+                        .setSmallIcon(R.drawable.ic_stat_message)
                         .setContentTitle("New message")
                         .build()
                 )

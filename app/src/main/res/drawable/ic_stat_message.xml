@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon for messages: the bubble of the Messages logo (ic_messages_launcher), white on transparent as
+     Android requires. The app's own icon, not a borrowed system one, so the phone can show it (2026-12-05). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+    <group
+        android:translateX="-88"
+        android:translateY="-90">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M106,98 H150 Q162,98 162,110 V134 Q162,146 150,146 H122 L104,162 V146 H106 Q94,146 94,134 V110 Q94,98 106,98 Z" />
+    </group>
+</vector>

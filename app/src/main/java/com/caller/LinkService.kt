@@ -510,7 +510,7 @@ class LinkService : Service(), LinkServer.Listener {
     )
 
     private fun statusNotification() = NotificationCompat.Builder(this, CHANNEL_STATUS)
-        .setSmallIcon(android.R.drawable.ic_menu_share)
+        .setSmallIcon(R.drawable.ic_stat_pc)
         .setContentTitle(getString(R.string.launcher_phone_label))
         .setContentText(LinkState.connectedPc?.let { "Connected to $it" } ?: "Waiting for your PC")
         .setContentIntent(openAppIntent())
@@ -523,7 +523,7 @@ class LinkService : Service(), LinkServer.Listener {
     }
 
     private fun pairNotification(request: PcPairRequest) = NotificationCompat.Builder(this, CHANNEL_PAIR)
-        .setSmallIcon(android.R.drawable.ic_menu_share)
+        .setSmallIcon(R.drawable.ic_stat_pc)
         .setContentTitle("Pair with ${request.pcName}?")
         .setContentText("Code ${request.sas}. Accept only if the PC shows the same code.")
         .setContentIntent(openAppIntent())

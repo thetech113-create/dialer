@@ -94,7 +94,7 @@ class CallStateResumeService : Service() {
         // Remove channel creation - use channel created by MyInCallService
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_menu_call)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(getString(R.string.app_name))
             .setContentText("Restoring call state…")
             .setPriority(NotificationCompat.PRIORITY_LOW)

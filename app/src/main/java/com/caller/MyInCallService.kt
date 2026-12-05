@@ -2142,7 +2142,7 @@ class MyInCallService : InCallService() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val notification = NotificationCompat.Builder(this, ongoingCallChannelId)
-                    .setSmallIcon(android.R.drawable.ic_menu_call)
+                    .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle("Call ended unexpectedly")
                     .setContentText("Tap to call $displayName again")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -4674,7 +4674,7 @@ class MyInCallService : InCallService() {
                 )
 
                 val builder = NotificationCompat.Builder(this, if (quiet) incomingQuietChannelId else incomingCallChannelId)
-                    .setSmallIcon(android.R.drawable.ic_menu_call)
+                    .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle("Incoming Call")
                     .setContentText(displayText)
                     .setPriority(if (quiet) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_MAX)
@@ -4841,7 +4841,7 @@ class MyInCallService : InCallService() {
 
                 val channelId = if (popAsBanner) answeredBannerChannelId else ongoingCallChannelId
                 val builder = NotificationCompat.Builder(this, channelId)
-                    .setSmallIcon(android.R.drawable.ic_menu_call)
+                    .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -4928,7 +4928,7 @@ class MyInCallService : InCallService() {
                 val text = if (contactName == "Unknown") phoneNumber else contactName
 
                 val notification = NotificationCompat.Builder(this, incomingCallChannelId)
-                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -5259,7 +5259,7 @@ class MyInCallService : InCallService() {
                 val displayText = if (contactName == "Unknown" || contactName == phoneNumber) phoneNumber else "$contactName ($phoneNumber)"
 
                 val builder = NotificationCompat.Builder(this, incomingCallChannelId)
-                    .setSmallIcon(android.R.drawable.ic_menu_call)
+                    .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle("Missed Call")
                     .setContentText(displayText)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
