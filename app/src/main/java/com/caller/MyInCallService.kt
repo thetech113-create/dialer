@@ -2570,9 +2570,28 @@ class MyInCallService : InCallService() {
                 callDisplayResolutionCache.clear()
             }
 
+            private val speakerKeeper = SpeakerKeeper()
+
+            /** The phone moved the speaker the user chose to the earpiece: put it back unless the phone is at the ear. */
+            private fun keepSpeaker(screenOn: Boolean?) {
+                readProximityOnce(this) { near ->
+                    val decision = speakerKeeper.decide(near, screenOn, android.os.SystemClock.elapsedRealtime())
+                    val stillOnEarpiece = callAudioState?.route == CallAudioState.ROUTE_EARPIECE
+                    Log.w(
+                        P2P_FORENSIC_TAG,
+                        "speaker_keeper decision=$decision proximity=${near ?: "unknown"} screenOn=${screenOn ?: "unknown"} stillOnEarpiece=$stillOnEarpiece liveCalls=${getLiveCalls().size}"
+                    )
+                    if (decision == SpeakerKeeperDecision.RESTORE && stillOnEarpiece && getLiveCalls().isNotEmpty()) {
+                        setCallAudioRoute(CallAudioState.ROUTE_SPEAKER, SPEAKER_KEEPER_SOURCE)
+                    }
+                }
+            }
+
             fun setCallAudioRoute(route: Int, source: String) {
                 // Logged, so a route change the app did not ask for can be told apart (CallAudioRouteLog.kt).
                 CallAudioRouteLog.requested(route, source)
+                // The user's own choice, which the speaker keeper protects (SpeakerKeeper.kt).
+                if (source != SPEAKER_KEEPER_SOURCE) speakerKeeper.userChose(route)
                 // This calls the native InCallService.setAudioRoute() method safely
                 super.setAudioRoute(route)
             }
@@ -3243,8 +3262,11 @@ class MyInCallService : InCallService() {
             @Suppress("UseFullScreenIntent")
             override fun onCallAdded(call: Call) {
                 boundByTelecom = true
-                // The first call of a session starts from no known audio route.
-                if (getLiveCalls().none { it !== call }) CallAudioRouteLog.reset()
+                // The first call of a session starts from no known audio route, and no speaker choice.
+                if (getLiveCalls().none { it !== call }) {
+                    CallAudioRouteLog.reset()
+                    speakerKeeper.reset()
+                }
                 // A real call reached Telecom: record it so a dialed call that never starts can be told apart.
                 lastCallAddedElapsedRealtime = SystemClock.elapsedRealtime()
                 // A newly added Telecom call begins a new session and may use the bubble again.
@@ -3771,7 +3793,10 @@ class MyInCallService : InCallService() {
                 super.onCallAudioStateChanged(audioState)
                 audioState?.let { state ->
                     val screenOn = runCatching { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrNull()
-                    CallAudioRouteLog.reported(state.route, screenOn) { getForegroundPackageName(10 * 60 * 1000L) }
+                    val change = CallAudioRouteLog.reported(state.route, screenOn) { getForegroundPackageName(10 * 60 * 1000L) }
+                    if (change != null && speakerKeeper.isUnwantedSwitch(change.from, change.to, change.askedByApp)) {
+                        keepSpeaker(screenOn)
+                    }
                 }
                 syncCalls()
             }

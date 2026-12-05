@@ -2673,7 +2673,7 @@ fun CallingScreen(
                 }
                 val maxRange = proximitySensor?.maximumRange ?: 5f
                 val distance = event.values.firstOrNull() ?: maxRange
-                val isRawNear = distance < maxRange && distance < 5f
+                val isRawNear = proximityIsNear(distance, maxRange)
                 isProximityNear = isRawNear
                 CallAudioRouteLog.proximityNear = isRawNear
 

@@ -26,6 +26,13 @@ internal fun routeMatchesRequest(requested: Int, actual: Int): Boolean =
         (requested == CallAudioState.ROUTE_WIRED_OR_EARPIECE &&
             (actual == CallAudioState.ROUTE_EARPIECE || actual == CallAudioState.ROUTE_WIRED_HEADSET))
 
+/** Whether the app asked for the route Telecom is now on: a matching request within [APP_REQUEST_WINDOW_MS]. */
+internal fun changeAskedByApp(requestRoute: Int?, requestAgeMs: Long?, to: Int): Boolean =
+    requestRoute != null && requestAgeMs != null && requestAgeMs <= APP_REQUEST_WINDOW_MS && routeMatchesRequest(requestRoute, to)
+
+/** A route change Telecom reported. */
+internal data class AudioRouteChange(val from: Int?, val to: Int, val askedByApp: Boolean)
+
 /** The log line for a route change; null when the route did not change. */
 internal fun audioRouteChangeLine(
     from: Int?,
@@ -38,8 +45,7 @@ internal fun audioRouteChangeLine(
     foreground: String
 ): String? {
     if (from == to) return null
-    val askedByApp = requestSource != null && requestRoute != null && requestAgeMs != null &&
-        requestAgeMs <= APP_REQUEST_WINDOW_MS && routeMatchesRequest(requestRoute, to)
+    val askedByApp = requestSource != null && changeAskedByApp(requestRoute, requestAgeMs, to)
     val lastRequest = if (requestSource == null || requestRoute == null || requestAgeMs == null) "none"
     else "$requestSource:${audioRouteName(requestRoute)}:${requestAgeMs}ms_ago"
     val ear = when (proximityNear) {
@@ -71,14 +77,15 @@ internal object CallAudioRouteLog {
         Log.w(P2P_FORENSIC_TAG, "audio_route_request source=$source route=${audioRouteName(route)}")
     }
 
-    /** Telecom reports the call's route; logs when it differs from the last one. */
-    fun reported(route: Int, screenOn: Boolean?, foreground: () -> String) {
+    /** Telecom reports the call's route; logs and returns the change when it differs from the last one. */
+    fun reported(route: Int, screenOn: Boolean?, foreground: () -> String): AudioRouteChange? {
         val previous = lastRoute
         lastRoute = route
-        if (previous == route) return
+        if (previous == route) return null
         val age = if (requestSource != null) SystemClock.elapsedRealtime() - requestAtMs else null
         audioRouteChangeLine(previous, route, requestSource, requestRoute, age, proximityNear, screenOn, runCatching(foreground).getOrDefault(""))
             ?.let { Log.w(P2P_FORENSIC_TAG, it) }
+        return AudioRouteChange(previous, route, requestSource != null && changeAskedByApp(requestRoute, age, route))
     }
 
     /** A new call starts from no known route. */
