@@ -209,6 +209,17 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         .build()
                 )
 
+            // Pictured with the Messages logo, not the Phone logo (MessageConversationNotification.kt).
+            applyMessageConversationStyle(
+                context,
+                builder,
+                address = phoneNumber,
+                title = finalTitle,
+                text = if (spamVerdict.isPotentialSpam) "${spamVerdict.summary}\n\n$messageBody" else messageBody,
+                timestampMs = timestamp,
+                openIntent = intent
+            )
+
             val otpCode = extractOtpCode(messageBody)
             if (otpCode.isNotEmpty()) {
                 val copyIntent = Intent(context, CopyOtpReceiver::class.java).apply {

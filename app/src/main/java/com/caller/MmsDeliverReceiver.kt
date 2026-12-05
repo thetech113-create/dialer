@@ -104,7 +104,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notification = NotificationCompat.Builder(context, MMS_NOTIFICATION_CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, MMS_NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_send)
                 .setContentTitle(contactName)
                 .setContentText(messageText)
@@ -113,7 +113,17 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
-                .build()
+            // Pictured with the Messages logo, not the Phone logo (MessageConversationNotification.kt).
+            applyMessageConversationStyle(
+                context,
+                builder,
+                address = phoneNumber,
+                title = contactName,
+                text = messageText,
+                timestampMs = System.currentTimeMillis(),
+                openIntent = intent
+            )
+            val notification = builder.build()
 
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
