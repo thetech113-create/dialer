@@ -3,6 +3,7 @@ package com.caller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.File
 
 // The user 2026-12-04 (log 19:30:09): the speaker went off by itself while the call was in the background, and the log
 // could not say who did it. Each route change now says whether the app asked for it.
@@ -45,5 +46,14 @@ class CallAudioRouteLogTest {
     fun theFirstReportOfACallHasNoPreviousRoute() {
         val line = audioRouteChangeLine(null, earpiece, null, null, null, null, true, "com.caller")!!
         assertEquals(true, line.startsWith("audio_route_change from=unknown to=earpiece askedByApp=false lastAppRequest=none"))
+    }
+
+    // The user 2026-12-05: the call sound went up by itself. The app set the call volume to maximum at every call start.
+    @Test
+    fun theAppDoesNotRaiseTheCallVolumeWhenACallStarts() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val service = File(folder, "MyInCallService.kt").readText()
+        val added = service.substringAfter("override fun onCallAdded(call: Call)").substringBefore("override fun onCallRemoved(")
+        assertEquals("no volume change when a call is added", false, added.contains("setStreamVolume"))
     }
 }

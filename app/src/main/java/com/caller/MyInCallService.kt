@@ -3340,12 +3340,9 @@ class MyInCallService : InCallService() {
                                 android.media.AudioManager.AUDIOFOCUS_GAIN
                             )
                         }
-                        if (result == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                            // Set VOICE_CALL stream to maximum volume for loud calls
-                            val maxVolume = manager.getStreamMaxVolume(android.media.AudioManager.STREAM_VOICE_CALL)
-                            manager.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, maxVolume, 0)
-                            Log.w("CallAudio", "Audio focus granted & voice volume set to maximum for loud calls")
-                        }
+                        // The call volume is the user's own: the app set it to maximum at every call, so the sound went up
+                        // by itself (the user 2026-12-05). It is no longer changed.
+                        Log.w("CallAudio", "call_audio_focus granted=${result == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED}")
                     }
                 } catch (e: Exception) {
                     Log.e("CallAudio", "Error requesting audio focus: ${e.message}")
