@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 class SmsDeliverReceiver : BroadcastReceiver() {
     companion object {
-        private const val SMS_NOTIFICATION_CHANNEL_ID = "sms_notifications"
+        private const val SMS_NOTIFICATION_CHANNEL_ID = NotificationChannelIds.SMS
         private const val TAG = "SmsDeliverReceiver"
         private const val DEDUP_WINDOW_MS = 10_000L
         private val recentSmsCache = ConcurrentHashMap<String, Long>()
@@ -266,7 +266,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
+            notificationManager.createReplacingChannel(channel)
         }
     }
 

@@ -489,10 +489,10 @@ class LinkService : Service(), LinkServer.Listener {
 
     private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notifications().createNotificationChannel(
+            notifications().createReplacingChannel(
                 NotificationChannel(CHANNEL_STATUS, "PC Link Connection Status", NotificationManager.IMPORTANCE_LOW)
             )
-            notifications().createNotificationChannel(
+            notifications().createReplacingChannel(
                 NotificationChannel(CHANNEL_PAIR, "PC Pairing Request", NotificationManager.IMPORTANCE_HIGH)
             )
         }
@@ -537,8 +537,8 @@ class LinkService : Service(), LinkServer.Listener {
         private const val ACTION_STOP = "com.caller.LINK_STOP"
         private const val ACTION_PAIR_ACCEPT = "com.caller.LINK_PAIR_ACCEPT"
         private const val ACTION_PAIR_DECLINE = "com.caller.LINK_PAIR_DECLINE"
-        private const val CHANNEL_STATUS = "pc_link_status"
-        private const val CHANNEL_PAIR = "pc_link_pair"
+        private const val CHANNEL_STATUS = NotificationChannelIds.PC_LINK_STATUS
+        private const val CHANNEL_PAIR = NotificationChannelIds.PC_LINK_PAIR
         private const val STATUS_NOTIFICATION_ID = 5001
         private const val PAIR_NOTIFICATION_ID = 5002
         private const val PAIR_TIMEOUT_SECONDS = 110L

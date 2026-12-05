@@ -13,7 +13,7 @@ import androidx.core.app.NotificationCompat
 object ForegroundServiceFixes {
 
     private const val TAG = "ForegroundServiceFixes"
-    private const val CALL_SERVICE_CHANNEL_ID = "call_service_channel"
+    private const val CALL_SERVICE_CHANNEL_ID = NotificationChannelIds.CALL_SERVICE
     private var isForegroundServiceStarted = false
 
     fun safeStartForegroundService(context: Context, call: Call) {
@@ -106,7 +106,7 @@ object ForegroundServiceFixes {
                 setSound(null, null)
             }
             val notificationManager = context.getSystemService(NotificationManager::class.java)
-            notificationManager?.createNotificationChannel(channel)
+            notificationManager?.createReplacingChannel(channel)
         }
     }
 

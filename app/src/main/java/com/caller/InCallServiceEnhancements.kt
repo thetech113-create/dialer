@@ -19,7 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 object InCallServiceEnhancements {
 
     private const val TAG = "InCallServiceFixes"
-    const val PROCESS_WARMUP_CHANNEL_ID = "process_warmup_channel"
+    const val PROCESS_WARMUP_CHANNEL_ID = NotificationChannelIds.PROCESS_WARMUP
     private const val PERSISTENT_SERVICE_CHANNEL_ID = "persistent_service_channel"
     private var persistentWakeLock: PowerManager.WakeLock? = null
     private var isProcessWarmedUp = false
@@ -181,7 +181,7 @@ object InCallServiceEnhancements {
             }
             
             val notificationManager = context.getSystemService(NotificationManager::class.java)
-            notificationManager.createNotificationChannel(channel)
+            notificationManager.createReplacingChannel(channel)
         }
     }
 
@@ -200,7 +200,7 @@ object InCallServiceEnhancements {
             }
             
             val notificationManager = context.getSystemService(NotificationManager::class.java)
-            notificationManager.createNotificationChannel(channel)
+            notificationManager.createReplacingChannel(channel)
         }
     }
 
@@ -232,7 +232,7 @@ object InCallServiceEnhancements {
         persistentWakeLock = null
     }
 
-    private const val CRITICAL_CALL_CHANNEL_ID = "critical_call_channel"
+    private const val CRITICAL_CALL_CHANNEL_ID = NotificationChannelIds.CRITICAL_CALL
 }
 
 /**

@@ -311,13 +311,13 @@ internal fun shouldRealertIncomingBanner(
 @SuppressLint("MissingPermission", "UseFullScreenIntent")
 class MyInCallService : InCallService() {
 
-            private val incomingCallChannelId = "call_channel_v4"
+            private val incomingCallChannelId = NotificationChannelIds.INCOMING_CALL
             // Same incoming Answer/Decline notification while the full-screen call screen is already showing
             // that ringing call: default importance (never a heads-up banner) and silent, so the user gets ONE
             // answering surface instead of the call screen plus a banner on top of it.
-            private val incomingQuietChannelId = "incoming_call_quiet_v1"
-            private val ongoingCallChannelId = "ongoing_call_channel_v5"
-            private val answeredBannerChannelId = "answered_call_banner_v2"
+            private val incomingQuietChannelId = NotificationChannelIds.INCOMING_CALL_QUIET
+            private val ongoingCallChannelId = NotificationChannelIds.ONGOING_CALL
+            private val answeredBannerChannelId = NotificationChannelIds.ANSWERED_CALL_BANNER
             // stableCallId of the ringing call whose call screen has been confirmed visible (CallActivity
             // resumed), i.e. whose heads-up banner has been retracted. Scoped to that one call, so it can never
             // quieten a different call; cleared when the screen leaves or the call is removed.
@@ -1975,7 +1975,7 @@ class MyInCallService : InCallService() {
                         // CRITICAL FIX: Removed invalid setOngoing and setDeleteChannel calls.
                         // 'Ongoing' is already correctly set in showOngoingCallNotification on Builder itself!
                     }
-                    notificationManager?.createNotificationChannel(callChannel)
+                    notificationManager?.createReplacingChannel(callChannel)
 
                     val ongoingChannel = NotificationChannel(
                         ongoingCallChannelId,
@@ -1989,7 +1989,7 @@ class MyInCallService : InCallService() {
                         enableLights(false)
                         setSound(null, null)
                     }
-                    notificationManager?.createNotificationChannel(ongoingChannel)
+                    notificationManager?.createReplacingChannel(ongoingChannel)
 
                     // Incoming call while its full-screen call screen is visible: below HIGH, so Android never
                     // shows it as a heads-up banner; silent (the ringtone is played by this service, not the
@@ -2006,7 +2006,7 @@ class MyInCallService : InCallService() {
                         enableLights(false)
                         setSound(null, null)
                     }
-                    notificationManager?.createNotificationChannel(quietIncomingChannel)
+                    notificationManager?.createReplacingChannel(quietIncomingChannel)
 
                     // Used once right after answering from the banner in another app: the same banner turns
                     // into the call (name, timer, Hang up) for a few seconds. Silent, no vibration.
@@ -2022,7 +2022,7 @@ class MyInCallService : InCallService() {
                         enableLights(false)
                         setSound(null, null)
                     }
-                    notificationManager?.createNotificationChannel(answeredBannerChannel)
+                    notificationManager?.createReplacingChannel(answeredBannerChannel)
                 }
             }
 

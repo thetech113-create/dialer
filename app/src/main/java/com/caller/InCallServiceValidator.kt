@@ -183,7 +183,7 @@ object InCallServiceValidator {
             
             // Check if notification channels are properly configured
             val notificationManager = context.getSystemService(android.app.NotificationManager::class.java)
-            val channel = notificationManager.getNotificationChannel("critical_call_channel")
+            val channel = notificationManager.getNotificationChannel(NotificationChannelIds.CRITICAL_CALL)
             
             if (channel == null) {
                 issues.add("Critical call notification channel not configured")

@@ -89,7 +89,7 @@ class CallStateResumeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun ensureForeground() {
-        val channelId = "ongoing_call_channel_v3"
+        val channelId = NotificationChannelIds.ONGOING_CALL
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Remove channel creation - use channel created by MyInCallService
 

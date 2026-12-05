@@ -17,7 +17,7 @@ import com.caller.logging.UltraForensicLogger
 
 class MmsDeliverReceiver : BroadcastReceiver() {
     companion object {
-        private const val MMS_NOTIFICATION_CHANNEL_ID = "mms_notifications"
+        private const val MMS_NOTIFICATION_CHANNEL_ID = NotificationChannelIds.MMS
         private const val TAG = "MmsDeliverReceiver"
     }
 
@@ -149,7 +149,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
 
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
+            notificationManager.createReplacingChannel(channel)
         }
     }
 
