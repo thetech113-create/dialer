@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assert.assertNull
 
 /**
  * The sharing rules of one-way pairing, as the code applies them on each phone. They are the pure decisions behind the
@@ -129,5 +130,34 @@ class LinkDirectionTest {
         )
         assertEquals("", formatLinkRoles(emptyMap()))
         assertEquals("$link1:SOURCE,$link2:RECEIVER", formatLinkRoles(mapOf(link1 to LinkRole.SOURCE, link2 to LinkRole.RECEIVER)))
+    }
+}
+
+class LinkDtmfTest {
+    @Test
+    fun everyKeypadCharacterIsAccepted() {
+        for (key in "0123456789*#") assertEquals(key, linkDtmfDigit(key.toString()))
+    }
+
+    @Test
+    fun theExtendedToneLettersAreAccepted() {
+        for (key in "ABCD") assertEquals(key, linkDtmfDigit(key.toString()))
+    }
+
+    @Test
+    fun nothingElseIsAccepted() {
+        assertNull(linkDtmfDigit(null))
+        assertNull(linkDtmfDigit(""))
+        assertNull(linkDtmfDigit(" "))
+        assertNull(linkDtmfDigit("x"))
+        assertNull(linkDtmfDigit("+"))
+        assertNull(linkDtmfDigit("a"))
+    }
+
+    @Test
+    fun onlyOneCharacterPerMessageIsAccepted() {
+        assertNull(linkDtmfDigit("12"))
+        assertNull(linkDtmfDigit("5#"))
+        assertNull(linkDtmfDigit("\n"))
     }
 }

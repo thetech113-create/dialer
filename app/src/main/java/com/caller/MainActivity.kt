@@ -8972,3 +8972,116 @@ internal fun FitText(
         )
     }
 }
+
+/** What a dial string from the keypad is, before it is handed to Telecom. */
+internal sealed interface DialCode {
+    /** A phone number, or a USSD / MMI code such as *123# or *31#number: placed through Telecom. */
+    data object Call : DialCode
+
+    /** An Android secret code *#*#code#*#*: sent to the phone's own apps, never to the network (as Google's Dialer). */
+    data class Secret(val code: String) : DialCode
+
+    /**
+     * A code that starts with * or # and ends with *, such as *#2864#*#*. It is neither a phone number nor a USSD code
+     * (those end with #), so the network can only reject it: it is not dialled.
+     */
+    data object NotDialable : DialCode
+}
+
+private val SECRET_CODE = Regex("""^\*#\*#([0-9]+)#\*#\*$""")
+
+internal fun dialCodeOf(dialable: String): DialCode {
+    SECRET_CODE.matchEntire(dialable)?.let { return DialCode.Secret(it.groupValues[1]) }
+    val startsAsCode = dialable.startsWith('*') || dialable.startsWith('#')
+    return if (startsAsCode && dialable.endsWith('*')) DialCode.NotDialable else DialCode.Call
+}
+
+/**
+ * The "Paste <number>" chip on an empty keypad. The system clipboard keeps its content for ever, so showing the chip
+ * whenever the clipboard holds a number made it come back again and again. A copied number is offered only for a short
+ * time after it was copied, and only until it has been pasted.
+ */
+internal class PasteChip {
+    private var usedCopiedAtMs = 0L
+
+    /** How much longer the chip for a number copied at [copiedAtMs] shows; 0 means it is not shown. */
+    fun remainingMs(copiedAtMs: Long, nowMs: Long): Long {
+        if (copiedAtMs <= 0L || copiedAtMs == usedCopiedAtMs) return 0L
+        val age = (nowMs - copiedAtMs).coerceAtLeast(0L)
+        return (LIFETIME_MS - age).coerceAtLeast(0L)
+    }
+
+    /** The number copied at [copiedAtMs] was pasted: it is not offered again. A later copy is a new copy. */
+    fun markUsed(copiedAtMs: Long) {
+        usedCopiedAtMs = copiedAtMs
+    }
+
+    companion object {
+        const val LIFETIME_MS = 60_000L
+
+        /** One for the whole process, so a pasted number stays pasted when the screen is rebuilt. */
+        val shared = PasteChip()
+    }
+}
+
+/** What the green call button on the keypad does for a tap. */
+internal sealed interface KeypadCallAction {
+    /** Place a call to this number. */
+    data class Dial(val number: String) : KeypadCallAction
+
+    /** Put this number on the keypad without calling it, so it can be checked or edited first. */
+    data class ShowLastNumber(val number: String) : KeypadCallAction
+
+    /** Nothing to dial and nothing to show. */
+    data object Nothing : KeypadCallAction
+}
+
+/**
+ * A number on the keypad is dialed. On an empty keypad the button is a redial: the first tap only shows the last
+ * number, and the next tap (now a number on the keypad) dials it. An empty keypad never places a call by itself.
+ */
+internal fun keypadCallAction(typedNumber: String, lastRecentNumber: String): KeypadCallAction = when {
+    typedNumber.isNotEmpty() -> KeypadCallAction.Dial(typedNumber)
+    lastRecentNumber.isNotBlank() -> KeypadCallAction.ShowLastNumber(lastRecentNumber)
+    else -> KeypadCallAction.Nothing
+}
+
+/**
+ * True when the keypad holds the number that was just dialed, so the keypad is cleared for the next call. A call placed
+ * from somewhere else (a contact, another recent row) leaves a different number on the keypad alone.
+ */
+internal fun keypadShowsDialedNumber(keypadDigits: String, dialedNumber: String): Boolean {
+    if (keypadDigits.isEmpty()) return false
+    val dialed = sanitizePhoneNumberForCall(dialedNumber)
+    return dialed.isNotEmpty() && sanitizePhoneNumberForCall(keypadDigits) == dialed
+}
+
+/**
+ * Clears the keypad after a call, but only once the keypad is out of sight. Clearing at the moment the call is placed
+ * showed an empty keypad for a moment, before the call screen had opened over it.
+ */
+internal class DeferredKeypadClear {
+    private var digitsDialedFrom: String? = null
+
+    /**
+     * A call to [dialed] is being placed. Remembers to clear the keypad later when the call was placed from the keypad
+     * screen ([keypadOnScreen]: its green button, or a contact or recent row suggested for the typed digits, which
+     * differ from the number that gets dialed) or when the keypad holds exactly the dialed number.
+     */
+    fun request(keypadDigits: String, dialed: String, keypadOnScreen: Boolean) {
+        val fromKeypad = keypadOnScreen || keypadShowsDialedNumber(keypadDigits, dialed)
+        digitsDialedFrom = if (keypadDigits.isNotEmpty() && fromKeypad) keypadDigits else null
+    }
+
+    /** The call did not start: the number stays on the keypad. */
+    fun cancel() {
+        digitsDialedFrom = null
+    }
+
+    /** The keypad is no longer visible. Returns the digits it should hold from now on. */
+    fun digitsOnceHidden(keypadDigits: String): String {
+        val dialedFrom = digitsDialedFrom ?: return keypadDigits
+        digitsDialedFrom = null
+        return if (keypadDigits == dialedFrom) "" else keypadDigits
+    }
+}

@@ -32,7 +32,8 @@ class SettingsPagesTest {
     @Test
     fun everyOptionIsStillThereOnce() {
         val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
-        val code = listOf("SettingsScreen.kt", "AssistantSettings.kt").joinToString("\n") { File(folder, it).readText() }
+        // The Assistant settings are in SettingsScreen.kt too.
+        val code = listOf("SettingsScreen.kt").joinToString("\n") { File(folder, it).readText() }
         val options = listOf(
             // permissions and roles
             "\"Default phone app\"", "\"Default messaging app\"", "\"Spam and call screening\"", "\"Show over other apps\"",

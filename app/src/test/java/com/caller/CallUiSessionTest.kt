@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class CallUiSessionTest {
     @Test
@@ -57,5 +58,25 @@ class CallUiSessionTest {
         assertNotEquals(first, second)
         assertTrue("the old screen must reset for the new call", callUiSessionChanged(first, second))
         assertFalse("the first call's snapshot must not seed the second call", stickySnapshotBelongsToSession(first, second))
+    }
+}
+
+/**
+ * 2026-11-23: a dial the network refused (*#2864#*#*) left the call screen on "Ending": the phone still reported a live
+ * call when the screen checked once after the end, and nothing checked again. The screen now waits until it clears.
+ */
+class CallEndWaitTest {
+    @Test
+    fun keepsCheckingUntilThePhoneReportsNoCall() = runBlocking {
+        var checks = 0
+        awaitNoLiveCall(isLive = { ++checks < 4 }, pollMs = 1L)
+        assertEquals(4, checks)
+    }
+
+    @Test
+    fun returnsAtOnceWhenNoCall() = runBlocking {
+        var checks = 0
+        awaitNoLiveCall(isLive = { checks++; false }, pollMs = 1L)
+        assertEquals(1, checks)
     }
 }
