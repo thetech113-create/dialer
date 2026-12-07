@@ -4195,16 +4195,17 @@ class MyInCallService : InCallService() {
                 }
             }
 
-            private fun getForegroundPackageName(lookbackMs: Long = 6 * 60 * 60 * 1000L): String {
-                val time = System.currentTimeMillis()
-                return lastResumedPackage(this, time - lookbackMs, time)
-            }
+            // An app counts as in front only while it has not been paused or stopped since it came to the front
+            // (readForeground in PaymentApps.kt; the user 2026-12-07, log 13:06:13).
+            private fun getForegroundPackageName(lookbackMs: Long = 6 * 60 * 60 * 1000L): String =
+                readForeground(this, getDefaultLauncherPackage(), lookbackMs).pkg
 
             private fun resolveIncomingCallNotificationDecision(
                 foregroundLookbackMs: Long = 6 * 60 * 60 * 1000L
             ): IncomingCallNotificationDecision {
-                val foregroundPackage = getForegroundPackageName(foregroundLookbackMs)
                 val launcherPackage = getDefaultLauncherPackage()
+                val foregroundReading = readForeground(this, launcherPackage, foregroundLookbackMs)
+                val foregroundPackage = foregroundReading.pkg
                 val defaultDialerPackage = try {
                     resolveDefaultDialerPackage(this@MyInCallService)
                 } catch (_: Exception) {
@@ -4235,7 +4236,7 @@ class MyInCallService : InCallService() {
                 )
                 Log.w(
                     P2P_FORENSIC_TAG,
-                    "incoming_fullscreen_policy source=MyInCallService.showIncomingCallNotification foreground=$foregroundPackage launcher=$launcherPackage defaultDialer=$defaultDialerPackage deviceLocked=$isDeviceLocked screenInteractive=$isScreenInteractive allow=${policy.allowFullScreen} reason=${policy.reason}"
+                    "incoming_fullscreen_policy source=MyInCallService.showIncomingCallNotification foreground=$foregroundPackage launcher=$launcherPackage defaultDialer=$defaultDialerPackage deviceLocked=$isDeviceLocked screenInteractive=$isScreenInteractive allow=${policy.allowFullScreen} reason=${policy.reason} evidence=${foregroundReading.why}"
                 )
                 return IncomingCallNotificationDecision(
                     policy = policy,
@@ -4297,15 +4298,19 @@ class MyInCallService : InCallService() {
                     windowMs = 1000L
                 )
 
-                val incomingDecision = resolveIncomingCallNotificationDecision()
-                val allowFullScreen = incomingDecision.policy.allowFullScreen
+                val ringtoneDecision = resolveIncomingCallNotificationDecision()
                 silenceMainActivityRingtone()
                 playIncomingRingtoneIfNeeded(
                     callKey = incomingNotificationCallKey,
                     phoneNumber = phoneNumber,
                     contactName = contactName,
-                    surface = if (allowFullScreen) "fullscreen_allowed" else "notification_only"
+                    surface = if (ringtoneDecision.policy.allowFullScreen) "fullscreen_allowed" else "notification_only"
                 )
+                // Decided again after the ringtone started, at the point where the surface is chosen: starting the ringtone
+                // takes time and the app in front may have changed (the user 2026-12-07: 0.44 s from the decision to the
+                // full screen). This fresh decision is the one acted on.
+                val incomingDecision = resolveIncomingCallNotificationDecision()
+                val allowFullScreen = incomingDecision.policy.allowFullScreen
 
                 // One answering surface, strictly (IncomingMode): BANNER (another app / call waiting / banner for good) pops in
                 // full; FULL_SCREEN_OPENING and FULL_SCREEN_SHOWN are quiet from the very first post - no banner at all,

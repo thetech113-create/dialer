@@ -43,4 +43,42 @@ class IncomingCallUiDecisionTest {
         assertTrue(decide("com.whatsapp", locked = true).allowFullScreen)
         assertTrue(decide("com.whatsapp", interactive = false).allowFullScreen)
     }
+
+    // The user 2026-12-07 (log 13:06:13): in YouTube, the full call screen opened because the last app to come to the
+    // front was the home screen. Now an app is in front only if it has not been paused or stopped since.
+    private val launcher = "com.miui.home" // the home screen decide() uses
+    private val youtube = "com.google.android.youtube"
+    private fun resumed(pkg: String, cls: String = "Main") = ActivityEvent(pkg, cls, 1)
+    private fun paused(pkg: String, cls: String = "Main") = ActivityEvent(pkg, cls, 2)
+    private fun stopped(pkg: String, cls: String = "Main") = ActivityEvent(pkg, cls, 23)
+
+    @Test
+    fun aHomeScreenThatWentToTheBackgroundIsNotTheHomeScreen() {
+        val reading = foregroundFromEvents(listOf(resumed(youtube), paused(youtube), resumed(launcher), paused(launcher)), launcher)
+        assertEquals("unknown, so no full screen", "", reading.pkg)
+        assertEquals("unknown_foreground", decide(reading.pkg).reason)
+        assertFalse(decide(reading.pkg).allowFullScreen)
+    }
+
+    @Test
+    fun anAppStillResumedWinsOverTheHomeScreen() {
+        val reading = foregroundFromEvents(listOf(resumed(launcher), resumed(youtube)), launcher)
+        assertEquals(youtube, reading.pkg)
+        assertFalse(decide(reading.pkg).allowFullScreen)
+    }
+
+    @Test
+    fun theHomeScreenOnlyCountsWhenItIsTheOnlyOneInFront() {
+        val home = foregroundFromEvents(listOf(resumed(youtube), paused(youtube), stopped(youtube), resumed(launcher)), launcher)
+        assertEquals(launcher, home.pkg)
+        assertTrue(decide(home.pkg).allowFullScreen)
+        // The order of Android's own events decides, not when they happened.
+        val reopened = foregroundFromEvents(listOf(resumed(launcher), paused(launcher), resumed(youtube)), launcher)
+        assertEquals(youtube, reopened.pkg)
+    }
+
+    @Test
+    fun noEventsMeansUnknown() {
+        assertEquals("", foregroundFromEvents(emptyList(), launcher).pkg)
+    }
 }
