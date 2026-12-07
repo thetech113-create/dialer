@@ -168,6 +168,17 @@ class HeyPhoneTest {
         repeat(50) { assertFalse("no internet", quiet.fails(words = false, openedMicrophone = false, error = SpeechRecognizer.ERROR_NETWORK)) }
     }
 
+    // The user 2026-12-07 (log 19:35): another app's recording that started as a session began was blamed on the recognizer,
+    // twice, so the steady microphone was left and the microphone went on and off. It is the recognizer's only if it ended
+    // when the recognizer was cancelled.
+    @Test
+    fun aRecordingIsTheRecognizersOnlyIfItEndedWithIt() {
+        assertTrue("gone with the recognizer", recognizerOpenedMicrophone(seenAtStart = setOf(41), stillRecording = emptySet()))
+        assertFalse("still going: another app", recognizerOpenedMicrophone(seenAtStart = setOf(41), stillRecording = setOf(41)))
+        assertFalse("one of them still going", recognizerOpenedMicrophone(seenAtStart = setOf(41, 57), stillRecording = setOf(57)))
+        assertTrue("a different one now is not the one seen", recognizerOpenedMicrophone(seenAtStart = setOf(41), stillRecording = setOf(90)))
+    }
+
     @Test
     fun theSoundFromBetweenTwoSessionsIsKept() {
         val ring = SoundRing(3)

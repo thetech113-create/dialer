@@ -45,6 +45,14 @@ internal class SoundRing(private val size: Int) {
 }
 
 /**
+ * A recording that appeared as a session began was the recognizer's own microphone only if it ended when the recognizer was
+ * cancelled; one that is still going belongs to another app (the user 2026-12-07: another app's recording made the app leave
+ * the steady microphone, and the microphone went on and off from then on).
+ */
+internal fun recognizerOpenedMicrophone(seenAtStart: Set<Int>, stillRecording: Set<Int>): Boolean =
+    seenAtStart.none { it in stillRecording }
+
+/**
  * Whether this phone's recognizer takes sound from the app. Android has no way to ask: one that does not refuses, or opens
  * the microphone itself.
  */

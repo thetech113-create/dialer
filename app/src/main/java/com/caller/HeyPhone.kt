@@ -176,6 +176,9 @@ internal object HeyPhone {
     private var steadyCheck = SteadyCheck()
     private var notBefore = 0L
 
+    /** Other recordings seen as a session began (and whether it was on the phone's recognizer), until it is known whose. */
+    private var suspectedOwn: Pair<Set<Int>, Boolean>? = null
+
     /** Why the steady microphone is not used; null = it is. */
     private var steadyProblem by mutableStateOf<String?>(null)
 
@@ -219,6 +222,7 @@ internal object HeyPhone {
         steadyProblem = null
         onDeviceProblem = null
         steadyCheck = SteadyCheck()
+        suspectedOwn = null
         notBefore = 0L
         stop("switch")
         restart()
@@ -352,11 +356,26 @@ internal object HeyPhone {
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun keepSteady(context: Context) {
         val own = ear?.audioSessionId
-        val others = context.getSystemService(AudioManager::class.java).activeRecordingConfigurations.any { it.clientAudioSessionId != own }
+        val otherIds = context.getSystemService(AudioManager::class.java).activeRecordingConfigurations
+            .map { it.clientAudioSessionId }.filter { it != own }.toSet()
+        val others = otherIds.isNotEmpty()
+        // Told now, one check after the recognizer was cancelled: the recording was its own microphone only if it ended
+        // with it. Another app's recording that started just then (the user 2026-12-07, log 19:35) is not held against it.
+        suspectedOwn?.let { (seenAtStart, onDevice) ->
+            suspectedOwn = null
+            val proven = recognizerOpenedMicrophone(seenAtStart, otherIds)
+            Log.w(HEY_PHONE_TAG, "steady_own_microphone proven=$proven")
+            if (proven && steadyCheck.fails(words = false, openedMicrophone = true, error = null)) {
+                if (onDevice) leaveOnDevice("own microphone") else leaveSteady("own microphone")
+                if (steadyProblem != null) return
+            }
+        }
         val current = session
         if (others && current != null && current.seconds < 3) {
-            // Nobody else starts just then: the recognizer opened the microphone instead of taking the sound.
+            // The recognizer opened the microphone instead of taking the sound, or another app started just then.
             current.openedMicrophone = true
+            current.suspectedOwnMicrophone = true
+            suspectedOwn = otherIds to current.onDevice
             recognizer?.cancel()
             current.over(null)
             if (steadyProblem != null) return
@@ -450,7 +469,8 @@ internal object HeyPhone {
         }
         val context = front ?: service
         if (ended.onDevice && ended.hadWords && context != null) HeyPhoneSetting.setHearsOnDevice(context)
-        if (steadyCheck.fails(ended.hadWords, ended.openedMicrophone, error)) {
+        // A session cancelled on a suspicion is counted in keepSteady, once it is known whose recording it was.
+        if (!ended.suspectedOwnMicrophone && steadyCheck.fails(ended.hadWords, ended.openedMicrophone, error)) {
             val problem = if (ended.openedMicrophone) "own microphone" else "error $error"
             if (ended.onDevice) leaveOnDevice(problem) else leaveSteady(problem)
         }
@@ -496,6 +516,9 @@ internal object HeyPhone {
         /** How often someone spoke up since it began, as the app's own microphone heard it. */
         val loudHeard get() = (ear?.loudMoments ?: loudBefore) - loudBefore
         var openedMicrophone = false
+
+        /** Cancelled because a recording appeared as it began; whose recording it was is told by the next check. */
+        var suspectedOwnMicrophone = false
         private var isReady = false
 
         /** The recognizer does not read the sound, or never became ready. */
