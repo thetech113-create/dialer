@@ -70,6 +70,14 @@ import java.util.Locale
 // Import CallParticipant from CallScreen.kt
 import com.caller.CallParticipant
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 
         data class UnifiedCallState(
             val isInCall: Boolean,
@@ -2588,9 +2596,9 @@ class MyInCallService : InCallService() {
             }
 
             fun setCallAudioRoute(route: Int, source: String) {
-                // Logged, so a route change the app did not ask for can be told apart (CallAudioRouteLog.kt).
+                // Logged, so a route change the app did not ask for can be told apart (CallAudioRouteLog, below).
                 CallAudioRouteLog.requested(route, source)
-                // The user's own choice, which the speaker keeper protects (SpeakerKeeper.kt).
+                // The user's own choice, which the speaker keeper protects (SpeakerKeeper, below).
                 if (source != SPEAKER_KEEPER_SOURCE) speakerKeeper.userChose(route)
                 // This calls the native InCallService.setAudioRoute() method safely
                 super.setAudioRoute(route)
@@ -5284,3 +5292,408 @@ class MyInCallService : InCallService() {
  */
 internal fun shouldRestartInCallServiceOnDestroy(terminationRequested: Boolean, ownLiveCalls: Int): Boolean =
     !terminationRequested && ownLiveCalls > 0
+
+/** A call that just ended, as the app itself saw it: [startedAtMs] is Telecom's creation time, as in Android's call log. */
+internal data class EndedCall(
+    val number: String,
+    val startedAtMs: Long,
+    val callType: CallType,
+    val durationSec: Long,
+    val accountId: String?,
+    val accountComponent: String?,
+    val endedAtMs: Long
+)
+
+/**
+ * Calls that just ended, shown in Recents from the app's own data until Android's call log has them (the user's idea,
+ * 2026-12-02). Android adds its row a moment after the call, and Recents used to wait for it. Android's row always
+ * takes over; the app's own copy is only there while Android does not have the call yet, so nothing is shown twice.
+ */
+internal object JustEndedCalls {
+    // Android normally logs a call within seconds; a call it never logs is not shown for longer than this.
+    private const val KEEP_MS = 2 * 60_000L
+    private val calls = mutableListOf<EndedCall>()
+
+    fun add(call: EndedCall) = synchronized(calls) {
+        calls.removeAll { it.number == call.number && it.startedAtMs == call.startedAtMs }
+        calls.add(call)
+    }
+
+    /** The ended calls Android's call log does not show yet. The ones it shows ([isLogged]), or older ones, are dropped. */
+    fun notLoggedYet(nowMs: Long, isLogged: (EndedCall) -> Boolean): List<EndedCall> = synchronized(calls) {
+        calls.removeAll { isLogged(it) || nowMs - it.endedAtMs >= KEEP_MS }
+        calls.toList()
+    }
+
+    fun clearForTest() = synchronized(calls) { calls.clear() }
+}
+
+/** The type Android will log for the call, or null when its direction is not known. Declined counts as missed. */
+internal fun endedCallType(direction: String, connected: Boolean): CallType? = when (direction) {
+    "OUTGOING" -> CallType.OUTGOING
+    "INCOMING" -> if (connected) CallType.INCOMING else CallType.MISSED
+    else -> null
+}
+
+/** True when a call-log row that started at [loggedStartMs] is the call that started at [startedAtMs]. */
+internal fun isSameCallStart(startedAtMs: Long, loggedStartMs: Long): Boolean = abs(loggedStartMs - startedAtMs) <= 10_000L
+
+// What happened on a call and why (the user's request 2026-12-03: not just "Didn't connect" or "Missed call", but why,
+// when and in which situation). Android's call log keeps only the type and the talk time; Telecom tells the app the
+// disconnect cause while the call ends, so the app records it here and Recents shows it.
+
+/** One ended call as the app saw it. [connectedAtMs] is 0 when it was never answered. [causeCode] is Telecom's DisconnectCause code. */
+internal data class CallOutcomeRecord(
+    val number: String,
+    val startedAtMs: Long,
+    val outgoing: Boolean,
+    val connectedAtMs: Long,
+    val endedAtMs: Long,
+    val causeCode: Int,
+    val causeLabel: String = "",
+    val causeDescription: String = "",
+    val causeReason: String = ""
+)
+
+/** [short] for the Recents row, [detail] for the person's call history. */
+internal data class CallOutcomeText(val short: String, val detail: String)
+
+// Telecom's android.telecom.DisconnectCause codes (kept as numbers so this file can be tested on the JVM).
+private const val CAUSE_ERROR = 1
+private const val CAUSE_LOCAL = 2
+private const val CAUSE_REMOTE = 3
+private const val CAUSE_CANCELED = 4
+private const val CAUSE_MISSED = 5
+private const val CAUSE_REJECTED = 6
+private const val CAUSE_BUSY = 7
+private const val CAUSE_RESTRICTED = 8
+private const val CAUSE_OTHER = 9
+private const val CAUSE_ANSWERED_ELSEWHERE = 11
+private const val CAUSE_CALL_PULLED = 12
+
+/** "2 min 5 sec", "12 sec", "1 hr 3 min". */
+internal fun outcomeDurationText(seconds: Long): String {
+    val h = seconds / 3600
+    val m = seconds % 3600 / 60
+    val s = seconds % 60
+    return when {
+        h > 0 -> "$h hr $m min"
+        m > 0 -> "$m min $s sec"
+        else -> "$s sec"
+    }
+}
+
+/** The words for a recorded call. Only what Telecom said is claimed; where it cannot tell two cases apart, both are named. */
+internal fun describeCallOutcome(r: CallOutcomeRecord): CallOutcomeText {
+    val connected = r.connectedAtMs > 0L
+    val waitSec = (((if (connected) r.connectedAtMs else r.endedAtMs) - r.startedAtMs) / 1000L).coerceAtLeast(0L)
+    val talkSec = if (connected) ((r.endedAtMs - r.connectedAtMs) / 1000L).coerceAtLeast(0L) else 0L
+    val phoneSays = listOf(r.causeDescription, r.causeLabel).firstOrNull { it.isNotBlank() }
+    // Only the phone's own sentence is shown. Its reason code ("Oplus_LocalQuickDisconnected, LOCAL") is not for people
+    // (user 2026-12-03); it stays in the call_outcome log line.
+    val fromPhone = listOfNotNull(phoneSays?.let { "Phone says: $it" })
+    fun detail(vararg parts: String) = (parts.filter { it.isNotBlank() } + fromPhone).joinToString(" · ")
+
+    if (connected) {
+        val talked = "Talked ${outcomeDurationText(talkSec)}"
+        val ender = when (r.causeCode) {
+            CAUSE_LOCAL -> "You hung up"
+            CAUSE_REMOTE -> "They hung up"
+            CAUSE_ERROR, CAUSE_OTHER -> "Call dropped"
+            CAUSE_CALL_PULLED -> "Moved to another device"
+            else -> ""
+        }
+        // The Recents row says only how long; who ended it is in the person's history (the user 2026-12-03: every row the
+        // same size, one line each, so the row line stays short).
+        return CallOutcomeText(talked, detail("Answered after ${outcomeDurationText(waitSec)}", talked, ender))
+    }
+
+    val waited = "Waited ${outcomeDurationText(waitSec)}"
+    val rang = "Rang ${outcomeDurationText(waitSec)}"
+    return if (r.outgoing) {
+        when (r.causeCode) {
+            CAUSE_BUSY -> CallOutcomeText("Busy", detail(waited, "The other phone was busy"))
+            CAUSE_REJECTED -> CallOutcomeText("Declined", detail(waited, "The other side declined it"))
+            CAUSE_REMOTE, CAUSE_MISSED -> CallOutcomeText("Not answered", detail(waited, "Ended by the other side (declined, or no answer)"))
+            CAUSE_LOCAL, CAUSE_CANCELED -> CallOutcomeText("Cancelled by you", detail(waited, "You ended it before it was answered"))
+            CAUSE_ERROR -> CallOutcomeText("Couldn't connect", detail(waited, "The call could not be connected"))
+            CAUSE_RESTRICTED -> CallOutcomeText("Not allowed (restricted)", detail(waited, "Blocked by call barring or a restriction"))
+            else -> CallOutcomeText("Didn't connect", detail(waited))
+        }
+    } else {
+        when (r.causeCode) {
+            CAUSE_REJECTED, CAUSE_LOCAL -> CallOutcomeText("Declined by you", detail(rang, "You declined it"))
+            CAUSE_ANSWERED_ELSEWHERE -> CallOutcomeText("Answered on another device", detail(rang, "Answered on another device"))
+            CAUSE_CALL_PULLED -> CallOutcomeText("Moved to another device", detail(rang, "Moved to another device"))
+            CAUSE_ERROR -> CallOutcomeText("Missed (call failed)", detail(rang, "The call failed"))
+            CAUSE_BUSY -> CallOutcomeText("Missed (busy)", detail(rang, "You were busy"))
+            else -> CallOutcomeText("Missed", detail(rang, "Not answered"))
+        }
+    }
+}
+
+/** The record of a call-log row: the same number ([key] decides "same"), started within 10 seconds of it. */
+internal fun findCallOutcome(
+    records: List<CallOutcomeRecord>,
+    number: String,
+    startedAtMs: Long,
+    key: (String) -> String
+): CallOutcomeRecord? {
+    if (records.isEmpty() || number.isBlank()) return null
+    val wanted = key(number)
+    return records.lastOrNull { abs(it.startedAtMs - startedAtMs) <= 10_000L && key(it.number) == wanted }
+}
+
+/** The last [MAX] recorded calls, kept on this phone (device-protected storage, so they are there before the first unlock). */
+internal object CallOutcomeStore {
+    private const val PREFS = "call_outcomes"
+    private const val KEY = "records"
+    private const val MAX = 500
+    private val writer = Executors.newSingleThreadExecutor()
+    @Volatile private var cache: List<CallOutcomeRecord>? = null
+
+    private fun prefs(context: Context) =
+        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) context.createDeviceProtectedStorageContext() else context)
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun all(context: Context): List<CallOutcomeRecord> = cache ?: synchronized(this) {
+        cache ?: load(context).also { cache = it }
+    }
+
+    /** Known at once to the next Recents reload; written to storage on its own thread. */
+    fun record(context: Context, record: CallOutcomeRecord) {
+        val app = context.applicationContext
+        val updated = synchronized(this) {
+            (all(app).filterNot { it.number == record.number && it.startedAtMs == record.startedAtMs } + record)
+                .takeLast(MAX)
+                .also { cache = it }
+        }
+        writer.execute { runCatching { prefs(app).edit().putString(KEY, toJson(updated)).apply() } }
+    }
+
+    private fun load(context: Context): List<CallOutcomeRecord> = runCatching {
+        val array = JSONArray(prefs(context).getString(KEY, null) ?: return emptyList())
+        (0 until array.length()).mapNotNull { i ->
+            array.optJSONObject(i)?.let { o ->
+                CallOutcomeRecord(
+                    number = o.optString("n"),
+                    startedAtMs = o.optLong("s"),
+                    outgoing = o.optBoolean("o"),
+                    connectedAtMs = o.optLong("c"),
+                    endedAtMs = o.optLong("e"),
+                    causeCode = o.optInt("k"),
+                    causeLabel = o.optString("l"),
+                    causeDescription = o.optString("d"),
+                    causeReason = o.optString("r")
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun toJson(records: List<CallOutcomeRecord>): String = JSONArray().apply {
+        records.forEach { r ->
+            put(
+                JSONObject()
+                    .put("n", r.number).put("s", r.startedAtMs).put("o", r.outgoing).put("c", r.connectedAtMs)
+                    .put("e", r.endedAtMs).put("k", r.causeCode).put("l", r.causeLabel).put("d", r.causeDescription)
+                    .put("r", r.causeReason)
+            )
+        }
+    }.toString()
+}
+
+// The user 2026-12-04: the speaker turned itself off in the middle of a call while the app was in the background. The log
+// showed the moment (19:30:09) and that nothing in the app asked for it, but the app never logged audio route changes, so it
+// could not say who did (ColorOS, Android or another app). Every route change is now one line: from and to, whether the
+// app asked for it and from which button, whether the phone was at the ear, and which app was in front.
+
+/** Telecom's route as a word. */
+internal fun audioRouteName(route: Int?): String = when (route) {
+    null -> "unknown"
+    CallAudioState.ROUTE_EARPIECE -> "earpiece"
+    CallAudioState.ROUTE_BLUETOOTH -> "bluetooth"
+    CallAudioState.ROUTE_WIRED_HEADSET -> "wired_headset"
+    CallAudioState.ROUTE_SPEAKER -> "speaker"
+    CallAudioState.ROUTE_WIRED_OR_EARPIECE -> "wired_or_earpiece"
+    else -> "route_$route"
+}
+
+/** Whether the app's request for [requested] can explain Telecom now being on [actual]. */
+internal fun routeMatchesRequest(requested: Int, actual: Int): Boolean =
+    requested == actual ||
+        (requested == CallAudioState.ROUTE_WIRED_OR_EARPIECE &&
+            (actual == CallAudioState.ROUTE_EARPIECE || actual == CallAudioState.ROUTE_WIRED_HEADSET))
+
+/** Whether the app asked for the route Telecom is now on: a matching request within [APP_REQUEST_WINDOW_MS]. */
+internal fun changeAskedByApp(requestRoute: Int?, requestAgeMs: Long?, to: Int): Boolean =
+    requestRoute != null && requestAgeMs != null && requestAgeMs <= APP_REQUEST_WINDOW_MS && routeMatchesRequest(requestRoute, to)
+
+/** A route change Telecom reported. */
+internal data class AudioRouteChange(val from: Int?, val to: Int, val askedByApp: Boolean)
+
+/** The log line for a route change; null when the route did not change. */
+internal fun audioRouteChangeLine(
+    from: Int?,
+    to: Int,
+    requestSource: String?,
+    requestRoute: Int?,
+    requestAgeMs: Long?,
+    proximityNear: Boolean?,
+    screenOn: Boolean?,
+    foreground: String
+): String? {
+    if (from == to) return null
+    val askedByApp = requestSource != null && changeAskedByApp(requestRoute, requestAgeMs, to)
+    val lastRequest = if (requestSource == null || requestRoute == null || requestAgeMs == null) "none"
+    else "$requestSource:${audioRouteName(requestRoute)}:${requestAgeMs}ms_ago"
+    val ear = when (proximityNear) {
+        null -> "not_watched"
+        true -> "near"
+        false -> "far"
+    }
+    return "audio_route_change from=${audioRouteName(from)} to=${audioRouteName(to)} askedByApp=$askedByApp " +
+        "lastAppRequest=$lastRequest proximity=$ear screenOn=${screenOn ?: "unknown"} foreground=${foreground.ifBlank { "unknown" }}"
+}
+
+/** A change within this long after the app asked for that route is the app's own. */
+internal const val APP_REQUEST_WINDOW_MS = 3_000L
+
+internal object CallAudioRouteLog {
+    /** The call screen's proximity sensor: true near (at the ear), false far, null when no call screen is listening. */
+    @Volatile var proximityNear: Boolean? = null
+
+    @Volatile private var lastRoute: Int? = null
+    @Volatile private var requestSource: String? = null
+    @Volatile private var requestRoute: Int? = null
+    @Volatile private var requestAtMs: Long = 0L
+
+    /** The app asks Telecom for [route]; [source] says which button or feature. */
+    fun requested(route: Int, source: String) {
+        requestSource = source
+        requestRoute = route
+        requestAtMs = SystemClock.elapsedRealtime()
+        Log.w(P2P_FORENSIC_TAG, "audio_route_request source=$source route=${audioRouteName(route)}")
+    }
+
+    /** Telecom reports the call's route; logs and returns the change when it differs from the last one. */
+    fun reported(route: Int, screenOn: Boolean?, foreground: () -> String): AudioRouteChange? {
+        val previous = lastRoute
+        lastRoute = route
+        if (previous == route) return null
+        val age = if (requestSource != null) SystemClock.elapsedRealtime() - requestAtMs else null
+        audioRouteChangeLine(previous, route, requestSource, requestRoute, age, proximityNear, screenOn, runCatching(foreground).getOrDefault(""))
+            ?.let { Log.w(P2P_FORENSIC_TAG, it) }
+        return AudioRouteChange(previous, route, requestSource != null && changeAskedByApp(requestRoute, age, route))
+    }
+
+    /** A new call starts from no known route. */
+    fun reset() {
+        lastRoute = null
+        requestSource = null
+        requestRoute = null
+    }
+}
+
+// The user 2026-12-05: "The speaker issue which you found, can you please fix that?" On the OPPO the speaker goes off by
+// itself during calls (logs 2026-12-04 and 2026-12-05: speaker -> earpiece with askedByApp=false, 1 to 14 s after it was
+// turned on, in front and in the background), and the other person's voice then seems gone. When the user turned the
+// speaker on and the phone moves the call to the earpiece without the app asking, the app turns the speaker back on:
+// never while the phone is at the ear, and not again and again if the phone keeps switching it off.
+
+/** The source name of the app's own restores, so they are not taken for the user's choice. */
+internal const val SPEAKER_KEEPER_SOURCE = "speaker_keeper"
+
+/** At most this many restores within [SPEAKER_RESTORE_WINDOW_MS]; then the keeper gives up for this call. */
+internal const val SPEAKER_RESTORE_LIMIT = 3
+internal const val SPEAKER_RESTORE_WINDOW_MS = 60_000L
+
+/** The proximity sensor's "near", the same rule the call screen uses. */
+internal fun proximityIsNear(distance: Float, maxRange: Float): Boolean = distance < maxRange && distance < 5f
+
+internal enum class SpeakerKeeperDecision {
+    /** Turn the speaker back on. */
+    RESTORE,
+
+    /** The phone is at the ear: the earpiece is right. */
+    AT_EAR,
+
+    /** The sensor gave no reading and the screen is off: the phone may be at the ear, so leave it. */
+    PROXIMITY_UNKNOWN,
+
+    /** Switched off again and again: stop fighting the phone for this call. */
+    TOO_OFTEN
+}
+
+/** What the user chose for this call, and how often the speaker was put back. */
+internal class SpeakerKeeper {
+    private var wanted = false
+    private val restores = ArrayDeque<Long>()
+
+    /** The user picked [route] in the app (call screen or notification). */
+    @Synchronized
+    fun userChose(route: Int) {
+        wanted = route == CallAudioState.ROUTE_SPEAKER
+        restores.clear()
+    }
+
+    /** A new call. */
+    @Synchronized
+    fun reset() {
+        wanted = false
+        restores.clear()
+    }
+
+    /**
+     * Whether Telecom's change from [from] to [to] took away the speaker the user chose, without the app asking. A
+     * Bluetooth or wired headset taking the call is the user's own doing, so the speaker is no longer wanted then.
+     */
+    @Synchronized
+    fun isUnwantedSwitch(from: Int?, to: Int, askedByApp: Boolean): Boolean {
+        if (to == CallAudioState.ROUTE_BLUETOOTH || to == CallAudioState.ROUTE_WIRED_HEADSET) wanted = false
+        return wanted && !askedByApp && from == CallAudioState.ROUTE_SPEAKER && to == CallAudioState.ROUTE_EARPIECE
+    }
+
+    /** Whether to put the speaker back now. [near] is the proximity sensor (null: no reading). */
+    @Synchronized
+    fun decide(near: Boolean?, screenOn: Boolean?, nowMs: Long): SpeakerKeeperDecision {
+        if (near == true) return SpeakerKeeperDecision.AT_EAR
+        if (near == null && screenOn != true) return SpeakerKeeperDecision.PROXIMITY_UNKNOWN
+        while (restores.isNotEmpty() && nowMs - restores.first() > SPEAKER_RESTORE_WINDOW_MS) restores.removeFirst()
+        if (restores.size >= SPEAKER_RESTORE_LIMIT) return SpeakerKeeperDecision.TOO_OFTEN
+        restores.addLast(nowMs)
+        return SpeakerKeeperDecision.RESTORE
+    }
+}
+
+/** Reads the proximity sensor once (it reports its state when a listener is added); null when it gives nothing in time. */
+internal fun readProximityOnce(context: Context, timeoutMs: Long = 600L, done: (Boolean?) -> Unit) {
+    val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    val sensor = manager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+    if (manager == null || sensor == null) {
+        done(null)
+        return
+    }
+    val handler = Handler(Looper.getMainLooper())
+    var finished = false
+    lateinit var listener: SensorEventListener
+    fun finish(near: Boolean?) {
+        if (finished) return
+        finished = true
+        handler.removeCallbacksAndMessages(null)
+        runCatching { manager.unregisterListener(listener) }
+        done(near)
+    }
+    listener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type != Sensor.TYPE_PROXIMITY) return
+            finish(proximityIsNear(event.values.firstOrNull() ?: sensor.maximumRange, sensor.maximumRange))
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+    if (!manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI, handler)) {
+        finish(null)
+        return
+    }
+    handler.postDelayed({ finish(null) }, timeoutMs)
+}

@@ -114,7 +114,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
             // A plain notification with the Messages bubble: a conversation one made ColorOS draw the Phone logo
-            // (MessageConversationNotification.kt).
+            // (retireMessageConversations, SmsDeliverReceiver.kt).
             retireMessageConversations(context)
             val notification = builder.build()
 

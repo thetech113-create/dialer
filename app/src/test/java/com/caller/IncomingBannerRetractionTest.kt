@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * The incoming call's answering surface, strictly one at a time (IncomingMode):
@@ -238,5 +239,114 @@ class IncomingBannerRetractionTest {
         assertFalse(shouldRestoreIncomingBanner(retractedCallId = "A", ringingCallId = "B", screenInteractive = true))
         assertFalse(shouldRestoreIncomingBanner(retractedCallId = "A", ringingCallId = null, screenInteractive = true))
         assertFalse(shouldRestoreIncomingBanner(retractedCallId = null, ringingCallId = "A", screenInteractive = true))
+    }
+}
+
+// The user 2026-12-05: a message notification showed the Phone logo. Every notification used a borrowed Android menu
+// picture (android.R.drawable.ic_menu_send, ic_menu_call, ...) as its icon; ColorOS showed the app icon in its place,
+// while it shows other apps' own white icons. Each notification now has the app's own white icon.
+class NotificationIconsTest {
+    private val main = listOf("src/main", "app/src/main").map(::File).first { it.exists() }
+
+    @Test
+    fun noNotificationBorrowsASystemIcon() {
+        val borrowed = File(main, "java").walk().filter { it.extension == "kt" }.flatMap { file ->
+            file.readLines().mapIndexedNotNull { i, line ->
+                if (line.contains("setSmallIcon(android.R.drawable.")) "${file.name}:${i + 1}" else null
+            }
+        }.toList()
+        assertEquals("notifications with a borrowed system icon", emptyList<String>(), borrowed)
+    }
+
+    @Test
+    fun messagesCallsAndThePcEachHaveTheirOwnIcon() {
+        val code = File(main, "java/com/caller")
+        assertTrue(File(code, "SmsDeliverReceiver.kt").readText().contains("setSmallIcon(R.drawable.ic_stat_message)"))
+        assertTrue(File(code, "MmsDeliverReceiver.kt").readText().contains("setSmallIcon(R.drawable.ic_stat_message)"))
+        assertTrue(File(code, "LinkService.kt").readText().contains("setSmallIcon(R.drawable.ic_stat_pc)"))
+        assertTrue(File(code, "MyInCallService.kt").readText().contains("setSmallIcon(R.drawable.ic_stat_call)"))
+    }
+
+    @Test
+    fun theIconsAreWhiteShapesOnly() {
+        listOf("ic_stat_message", "ic_stat_call", "ic_stat_pc").forEach { name ->
+            val xml = File(main, "res/drawable/$name.xml").readText()
+            val colors = Regex("fillColor=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
+            assertTrue("$name has a shape", colors.isNotEmpty())
+            assertTrue("$name is white only: $colors", colors.all { it == "#FFFFFFFF" })
+            assertTrue("$name has no gradient", !xml.contains("gradient"))
+        }
+    }
+}
+
+// The user 2026-12-05: change every notification channel (the phone kept old icons for the old channels). Every channel
+// has a new id that replaces exactly one old one, and every channel is made through createReplacingChannel.
+class NotificationChannelsTest {
+    private val code = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+    private val sources = code.walk().filter { it.extension == "kt" }.toList()
+
+    @Test
+    fun everyNewChannelReplacesADifferentOldOne() {
+        val replaces = NotificationChannelIds.REPLACES
+        assertEquals("all 11 channels", 11, replaces.size)
+        assertEquals("old ids are distinct", replaces.size, replaces.values.toSet().size)
+        assertTrue("no new id is an old id", replaces.keys.none { it in replaces.values })
+    }
+
+    // The helper and the list of old ids live in Constants.kt; only those two parts are left out of the checks.
+    private val helperCall = "    createNotificationChannel(channel)"
+
+    private fun withoutOldIdList(file: File): String {
+        val text = file.readText()
+        if (file.name != "Constants.kt") return text
+        val start = text.indexOf("val REPLACES")
+        return if (start < 0) text else text.removeRange(start, text.indexOf(")", start) + 1)
+    }
+
+    @Test
+    fun everyChannelIsMadeThroughTheReplacingHelper() {
+        val direct = sources.flatMap { file ->
+            file.readLines().mapIndexedNotNull { i, line ->
+                if (Regex("""createNotificationChannel\((?!context\))""").containsMatchIn(line) && !line.contains("fun createNotificationChannel") &&
+                    !(file.name == "Constants.kt" && line.trimEnd() == helperCall)
+                ) "${file.name}:${i + 1}" else null
+            }
+        }
+        assertEquals("channels made without moving the old one", emptyList<String>(), direct)
+    }
+
+    @Test
+    fun noOldChannelIdIsStillUsed() {
+        val used = sources.flatMap { file ->
+            val text = withoutOldIdList(file)
+            NotificationChannelIds.REPLACES.values.filter { text.contains("\"$it\"") }.map { "${file.name}: $it" }
+        }
+        assertEquals("old channel ids still in the code", emptyList<String>(), used)
+    }
+}
+
+// The user 2026-12-05: message notifications kept the Phone logo while calls and the PC link showed their own icons
+// after 8.10.178. Messages were the only "conversation" notifications (8.10.177), which ColorOS draws with the app icon.
+// They are plain notifications with the Messages bubble again, and the conversation shortcuts are removed.
+class MessageConversationNotificationTest {
+    private val code = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+
+    @Test
+    fun messageNotificationsArePlainNotificationsWithTheBubble() {
+        listOf("SmsDeliverReceiver.kt", "MmsDeliverReceiver.kt").forEach { name ->
+            val text = File(code, name).readText()
+            // Code use, not the word: a comment in SmsDeliverReceiver.kt explains why the style was dropped.
+            assertFalse("$name: no conversation style", text.contains("MessagingStyle("))
+            assertFalse("$name: no conversation shortcut", text.contains("setShortcutId("))
+            assertTrue("$name: the Messages bubble", text.contains("setSmallIcon(R.drawable.ic_stat_message)"))
+            assertTrue("$name: old conversation shortcuts removed", text.contains("retireMessageConversations(context)"))
+        }
+    }
+
+    @Test
+    fun onlyTheOldMessageConversationShortcutsAreRemoved() {
+        assertTrue(isMessageConversationShortcut("sms_+919845012345"))
+        assertTrue(isMessageConversationShortcut("sms_JX-JioSvc-S"))
+        assertFalse(isMessageConversationShortcut("speed_dial_1"))
     }
 }
