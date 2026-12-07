@@ -1,36 +1,31 @@
 package com.caller
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-// The user 2026-12-05: a new-message notification showed the Phone logo. Messages are now conversation notifications
-// pictured with the Messages logo and owned by the Messages launcher icon.
+// The user 2026-12-05: message notifications kept the Phone logo while calls and the PC link showed their own icons
+// after 8.10.178. Messages were the only "conversation" notifications (8.10.177), which ColorOS draws with the app icon.
+// They are plain notifications with the Messages bubble again, and the conversation shortcuts are removed.
 class MessageConversationNotificationTest {
-    private val folder = listOf("src/main", "app/src/main").map(::File).first { it.exists() }
+    private val code = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
 
     @Test
-    fun oneConversationPerNumberHoweverItIsWritten() {
-        assertEquals("sms_+919845012345", messageShortcutId("+91 98450 12345"))
-        assertEquals(messageShortcutId("+91 98450-12345"), messageShortcutId("+919845012345"))
-        assertEquals("a sender name keeps its name", "sms_JIOINF", messageShortcutId("JIOINF"))
-    }
-
-    @Test
-    fun theConversationBelongsToTheMessagesLauncherIcon() {
-        val manifest = File(folder, "AndroidManifest.xml").readText()
-        val alias = manifest.substringAfter("android:name=\".MessagingLauncherAlias\"").substringBefore("</activity-alias>")
-        assertTrue("the alias exists", manifest.contains("android:name=\".MessagingLauncherAlias\""))
-        assertTrue("it is a launcher entry (shortcuts need one)", alias.contains("android.intent.category.LAUNCHER"))
-        assertEquals("com.caller.MessagingLauncherAlias", MESSAGES_LAUNCHER_ALIAS)
-    }
-
-    @Test
-    fun smsAndMmsNotificationsUseIt() {
-        val code = File(folder, "java/com/caller")
+    fun messageNotificationsArePlainNotificationsWithTheBubble() {
         listOf("SmsDeliverReceiver.kt", "MmsDeliverReceiver.kt").forEach { name ->
-            assertTrue(name, File(code, name).readText().contains("applyMessageConversationStyle("))
+            val text = File(code, name).readText()
+            assertFalse("$name: no conversation style", text.contains("MessagingStyle"))
+            assertFalse("$name: no conversation shortcut", text.contains("setShortcutId"))
+            assertTrue("$name: the Messages bubble", text.contains("setSmallIcon(R.drawable.ic_stat_message)"))
+            assertTrue("$name: old conversation shortcuts removed", text.contains("retireMessageConversations(context)"))
         }
+    }
+
+    @Test
+    fun onlyTheOldMessageConversationShortcutsAreRemoved() {
+        assertTrue(isMessageConversationShortcut("sms_+919845012345"))
+        assertTrue(isMessageConversationShortcut("sms_JX-JioSvc-S"))
+        assertFalse(isMessageConversationShortcut("speed_dial_1"))
     }
 }

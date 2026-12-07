@@ -15,8 +15,8 @@ android {
         applicationId = "com.caller"
         minSdk = 26
         targetSdk = 35
-        versionCode = 317
-        versionName = "8.10.179"
+        versionCode = 318
+        versionName = "8.10.180"
     }
 
     // Release signing key. Play Protect treats a sensitive app (SMS / call log / contacts /

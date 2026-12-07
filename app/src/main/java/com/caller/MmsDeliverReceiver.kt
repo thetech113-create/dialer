@@ -113,16 +113,9 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
-            // Pictured with the Messages logo, not the Phone logo (MessageConversationNotification.kt).
-            applyMessageConversationStyle(
-                context,
-                builder,
-                address = phoneNumber,
-                title = contactName,
-                text = messageText,
-                timestampMs = System.currentTimeMillis(),
-                openIntent = intent
-            )
+            // A plain notification with the Messages bubble: a conversation one made ColorOS draw the Phone logo
+            // (MessageConversationNotification.kt).
+            retireMessageConversations(context)
             val notification = builder.build()
 
             val notificationManager =

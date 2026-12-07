@@ -1,65 +1,37 @@
 package com.caller
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.util.Log
-import androidx.core.app.NotificationCompat
-import androidx.core.app.Person
-import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
-// The user 2026-12-05: a new-message notification showed the Phone logo instead of the Messages logo. Phone and Messages
-// are one app to Android, and ColorOS shows the app's one icon (the Phone logo) on every notification, whatever small icon
-// the app sets. Android's way for a message to show its own picture is a conversation notification, as Google Messages
-// and WhatsApp use: the notification shows the conversation's picture instead of the app icon. That picture is the
-// Messages logo, and the conversation belongs to the Messages launcher icon.
+// 8.10.177 to 8.10.179 made message notifications "conversation" notifications (MessagingStyle with one long-lived shortcut
+// per number, id "sms_..."), so they would show the Messages logo. On the user's OPPO, ColorOS draws a conversation with the
+// app's icon (the Phone logo) in its header and not the notification's own icon, so messages kept the Phone logo while
+// calls and the PC link, plain notifications, showed their own icons after 8.10.178 (the user 2026-12-05). Messages are
+// plain notifications again, drawn with the Messages bubble (ic_stat_message), and the conversation shortcuts are removed.
 
 private const val TAG = "MessageNotification"
 
-/** The Messages launcher entry (AndroidManifest.xml); its class name keeps the namespace, whatever the applicationId. */
-internal const val MESSAGES_LAUNCHER_ALIAS = "com.caller.MessagingLauncherAlias"
+/** The ids the conversation shortcuts were published under. */
+internal fun isMessageConversationShortcut(id: String): Boolean = id.startsWith("sms_")
 
-/** One conversation per number: "+91 98450 12345" and "+919845012345" are the same one. */
-internal fun messageShortcutId(address: String): String {
-    val digits = address.filter { it.isDigit() || it == '+' }
-    return "sms_" + digits.ifBlank { address.trim() }
-}
+private val retired = AtomicBoolean(false)
 
-/**
- * Makes [builder] a conversation notification for [address], pictured with the Messages logo. [openIntent] opens the
- * conversation. When the conversation cannot be published, the notification is left as it was (it still shows).
- */
-internal fun applyMessageConversationStyle(
-    context: Context,
-    builder: NotificationCompat.Builder,
-    address: String,
-    title: String,
-    text: CharSequence,
-    timestampMs: Long,
-    openIntent: Intent
-): Boolean = try {
-    val logo = IconCompat.createWithResource(context, R.drawable.ic_message_conversation)
-    val sender = Person.Builder().setName(title).setKey(address).setIcon(logo).build()
-    val shortcutId = messageShortcutId(address)
-    ShortcutManagerCompat.pushDynamicShortcut(
-        context,
-        ShortcutInfoCompat.Builder(context, shortcutId)
-            .setActivity(ComponentName(context.packageName, MESSAGES_LAUNCHER_ALIAS))
-            .setShortLabel(title.ifBlank { address })
-            .setLongLived(true)
-            .setPerson(sender)
-            .setIcon(logo)
-            .setIntent(openIntent)
-            .build()
-    )
-    builder
-        .setShortcutId(shortcutId)
-        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-        .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("You").build()).addMessage(text, timestampMs, sender))
-    true
-} catch (e: Exception) {
-    Log.w(TAG, "message_conversation_style failed: ${e.message}")
-    false
+/** Removes the conversation shortcuts left by 8.10.177 to 8.10.179, once per process. */
+internal fun retireMessageConversations(context: Context) {
+    if (!retired.compareAndSet(false, true)) return
+    try {
+        val ids = ShortcutManagerCompat.getShortcuts(
+            context,
+            ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED
+        ).map { it.id }.filter(::isMessageConversationShortcut)
+        if (ids.isNotEmpty()) {
+            ShortcutManagerCompat.removeDynamicShortcuts(context, ids)
+            ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
+            Log.w(TAG, "message_conversations_retired count=${ids.size}")
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "message_conversations_retire failed: ${e.message}")
+    }
 }

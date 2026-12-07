@@ -209,16 +209,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         .build()
                 )
 
-            // Pictured with the Messages logo, not the Phone logo (MessageConversationNotification.kt).
-            applyMessageConversationStyle(
-                context,
-                builder,
-                address = phoneNumber,
-                title = finalTitle,
-                text = if (spamVerdict.isPotentialSpam) "${spamVerdict.summary}\n\n$messageBody" else messageBody,
-                timestampMs = timestamp,
-                openIntent = intent
-            )
+            // A plain notification with the Messages bubble: a conversation one made ColorOS draw the Phone logo
+            // (MessageConversationNotification.kt).
+            retireMessageConversations(context)
 
             val otpCode = extractOtpCode(messageBody)
             if (otpCode.isNotEmpty()) {
