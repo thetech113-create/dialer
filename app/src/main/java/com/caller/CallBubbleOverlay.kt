@@ -60,8 +60,6 @@ object CallBubbleOverlay {
     private var triggerDot: View? = null
 
     private const val AUTO_COLLAPSE_DELAY_MS = 5000L
-    private const val PAYMENT_WATCH_INTERVAL_MS = 1000L
-    private const val PAYMENT_WATCH_LOOKBACK_MS = 6 * 60 * 60 * 1000L
     @Volatile private var isExpanded: Boolean = true
 
     private val autoCollapseRunnable = Runnable {
@@ -243,37 +241,6 @@ object CallBubbleOverlay {
                 currentTimerView.text = activeFallbackStatus
             }
         }
-    }
-
-    // UPI and banking apps refuse a payment while another app draws over the screen: hide the pill while one of them
-    // is in front, and bring it back when the user leaves it. Needs Usage access; without it the pill stays as it was.
-    private var paymentWatchFromMillis = 0L
-    private var paymentWatchContext: Context? = null
-    private val paymentAppWatcher = object : Runnable {
-        override fun run() {
-            val root = view ?: return
-            val context = paymentWatchContext ?: return
-            val now = System.currentTimeMillis()
-            val resumed = lastResumedPackage(context, paymentWatchFromMillis, now)
-            if (resumed.isNotEmpty()) {
-                paymentWatchFromMillis = now
-                val hide = isPaymentApp(resumed)
-                val wanted = if (hide) View.GONE else View.VISIBLE
-                if (root.visibility != wanted) {
-                    Log.w(TAG, if (hide) "bubble_hidden_over_payment_app pkg=$resumed" else "bubble_shown_after_payment_app")
-                    root.visibility = wanted
-                }
-            }
-            handler.postDelayed(this, PAYMENT_WATCH_INTERVAL_MS)
-        }
-    }
-
-    private fun startPaymentAppWatch(context: Context) {
-        paymentWatchContext = context.applicationContext
-        // Look back far enough to see the app that is in front right now.
-        paymentWatchFromMillis = System.currentTimeMillis() - PAYMENT_WATCH_LOOKBACK_MS
-        handler.removeCallbacks(paymentAppWatcher)
-        handler.post(paymentAppWatcher)
     }
 
     private val callStateReceiver = object : BroadcastReceiver() {
@@ -616,7 +583,6 @@ object CallBubbleOverlay {
                 wm.addView(root, params)
                 view = root
                 Log.w(TAG, "bubble_attached")
-                startPaymentAppWatch(appContext)
                 handler.removeCallbacks(ticker)
                 if (resolvedConnectMs > 0L) {
                     handler.post(ticker)
@@ -630,7 +596,6 @@ object CallBubbleOverlay {
 
     fun hide(context: Context) {
         handler.removeCallbacksAndMessages(null)
-        paymentWatchContext = null
         unregisterReceiverIfNeeded(context)
         val current = view ?: return
         Log.w(TAG, "bubble_removed")

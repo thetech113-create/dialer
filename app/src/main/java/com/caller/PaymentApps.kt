@@ -3,11 +3,11 @@ package com.caller
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.os.Build
 
 /**
- * UPI and banking apps. They refuse a payment while another app draws over the screen, and their notifications carry
- * OTPs and balances, so the call pill hides over them and PC Link does not forward their notifications.
+ * UPI and banking apps. Their notifications carry balances and transactions, so PC Link does not forward them.
+ * (The call pill no longer hides over them: Android 12+ hides other apps' overlays itself when a payment app asks,
+ * and no Android, UPI or RBI rule requires a dialer to do it; it checked usage events every second during calls.)
  */
 private val PAYMENT_APP_PACKAGES = setOf(
     "com.phonepe.app",
@@ -31,31 +31,6 @@ private val PAYMENT_APP_PACKAGES = setOf(
 )
 
 fun isPaymentApp(packageName: String): Boolean = packageName in PAYMENT_APP_PACKAGES
-
-/**
- * The package of the last activity that came to the front between [fromMillis] and [toMillis], or "" if none did
- * (or Usage access is not granted).
- */
-fun lastResumedPackage(context: Context, fromMillis: Long, toMillis: Long): String {
-    var current = ""
-    try {
-        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return ""
-        val events = usm.queryEvents(fromMillis, toMillis)
-        val event = UsageEvents.Event()
-        @Suppress("DEPRECATION")
-        val resumedType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            UsageEvents.Event.ACTIVITY_RESUMED
-        } else {
-            UsageEvents.Event.MOVE_TO_FOREGROUND
-        }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            if (event.eventType == resumedType) current = event.packageName.orEmpty()
-        }
-    } catch (_: Exception) {
-    }
-    return current.takeUnless { it.equals("UNKNOWN", ignoreCase = true) }.orEmpty()
-}
 
 // The user 2026-12-07 (log 13:06:13): in YouTube, an incoming call opened the full call screen, then the bubble. The call
 // policy used lastResumedPackage ("the last app that came to the front"), which ignores apps that went to the background
