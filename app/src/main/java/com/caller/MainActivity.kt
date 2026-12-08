@@ -1451,6 +1451,16 @@ class MainActivity : ComponentActivity() {
         sharedPreferences = dpsContext.getSharedPreferences("recent_calls", MODE_PRIVATE)
         contactMergeDecisions = loadContactMergeDecisions()
         restoreSavedMainState(savedInstanceState)
+        // Recents shows the saved list from the first frame (the user 2026-12-08: it showed "No recent calls yet" for a
+        // moment, then the list). The fresh list replaces it about 0.3 s later.
+        if (hasReadCallLogPermission()) {
+            val savedListStartMs = android.os.SystemClock.elapsedRealtime()
+            uiState = uiState.copy(groupedRecentCalls = loadRecentCallsFromPreferences())
+            Log.w(
+                P2P_FORENSIC_TAG,
+                "recent_calls_saved_list action=shown groups=${uiState.groupedRecentCalls.size} ms=${android.os.SystemClock.elapsedRealtime() - savedListStartMs}"
+            )
+        }
         refreshPowerSaveModeState("create")
 
         handleIncomingCallIntent()
@@ -1565,17 +1575,15 @@ class MainActivity : ComponentActivity() {
                             }
                             withContext(Dispatchers.IO) {
                                 val cachedContacts = if (hasReadContactsPermission()) loadContactsFromPreferences() else emptyList()
-                                val cachedRecents = if (hasReadCallLogPermission()) loadRecentCallsFromPreferences() else emptyList()
+                                // The saved Recents list is already on screen (onCreate); setting it again here could
+                                // replace a fresher list.
                                 withContext(Dispatchers.Main) {
-                                    if (cachedContacts.isNotEmpty() || cachedRecents.isNotEmpty()) {
+                                    if (cachedContacts.isNotEmpty()) {
                                         uiState = uiState.copy(
-                                            contacts = cachedContacts.ifEmpty { uiState.contacts },
-                                            groupedRecentCalls = cachedRecents.ifEmpty { uiState.groupedRecentCalls },
+                                            contacts = cachedContacts,
                                             isLoading = false
                                         )
-                                        if (cachedContacts.isNotEmpty()) {
-                                            enqueueDuplicateContactCandidate(cachedContacts)
-                                        }
+                                        enqueueDuplicateContactCandidate(cachedContacts)
                                     }
                                 }
                             }

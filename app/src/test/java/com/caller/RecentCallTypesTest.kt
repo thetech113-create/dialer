@@ -130,6 +130,18 @@ class JustEndedCallsTest {
         assertEquals(2, Regex("isOwnNumber[(]").findAll(build).count())
         assertFalse(code.contains("shouldFilterCallHistoryItem"))
     }
+
+    // The user 2026-12-08: on opening, Recents showed "No recent calls yet" for a moment, then the list. The saved list is
+    // put in place in onCreate, before the screen is drawn, and nothing sets it again later.
+    @Test
+    fun theSavedListIsOnScreenFromTheFirstFrame() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "MainActivity.kt").readText().replace("\r\n", "\n")
+        val onCreate = code.substringAfter("override fun onCreate(savedInstanceState: Bundle?) {")
+        val beforeContent = onCreate.substringBefore("setContent {")
+        assertTrue(beforeContent.contains("uiState = uiState.copy(groupedRecentCalls = loadRecentCallsFromPreferences())"))
+        assertEquals("read in one place only", 1, Regex("(?<!fun )loadRecentCallsFromPreferences[(][)]").findAll(code).count())
+    }
 }
 
 // The user's request 2026-12-03: not just "Didn't connect" or "Missed call", but what happened, why and when, for every
