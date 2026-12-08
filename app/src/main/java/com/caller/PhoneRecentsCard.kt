@@ -24,6 +24,7 @@ internal fun hiddenFromRecents(baseClass: String, front: PhoneScreen): Boolean? 
  * is what keeps ColorOS from killing the app on a swipe.
  */
 internal fun showPhoneRecentsCard(context: Context, front: PhoneScreen) {
+    phoneRecentsFront = front
     runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         am.appTasks.forEach { task ->
@@ -35,6 +36,18 @@ internal fun showPhoneRecentsCard(context: Context, front: PhoneScreen) {
         Log.w(P2P_FORENSIC_TAG, "phone_recents_card front=$front taskCount=${am.appTasks.size}")
     }
 }
+
+/** The screen whose card was shown last (showPhoneRecentsCard); null until this process shows one. */
+@Volatile internal var phoneRecentsFront: PhoneScreen? = null
+    private set
+
+/**
+ * Whether a removed task of ours was the one holding the card, so the user may have swiped it. A task hidden from Recents
+ * has no card: Android removes such a task itself when it sits behind the home screen (RecentTasks trims it), e.g. the
+ * main screen while a call rings over the home screen. With no card shown yet (null) every task counts, as before.
+ */
+internal fun removedTaskHeldCard(baseClass: String, front: PhoneScreen?): Boolean =
+    front == null || hiddenFromRecents(baseClass, front) != true
 
 /** Closes the phone app's screens that are left after its one Recents card was swiped away. The process lives on. */
 internal fun removePhoneTasks(context: Context) {

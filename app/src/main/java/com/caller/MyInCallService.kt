@@ -769,7 +769,8 @@ class MyInCallService : InCallService() {
                     P2P_FORENSIC_TAG,
                     "incall_host_activity_destroyed source=$source liveCalls=${getLiveCalls().size} terminationSuppressed=$bubbleSuppressedForTermination"
                 )
-                CallBubbleOverlay.isCallActivityVisible = false
+                // Not cleared here: the call screen clears it itself (onPause/onDestroy), and the main screen going says
+                // nothing about a call screen that is still showing (no pill over it).
                 acquireSurvivalWakeLockIfNeeded()
                 syncCallTasksInRecents()
                 isServiceExplicitlyStarted = false
@@ -2465,17 +2466,21 @@ class MyInCallService : InCallService() {
                 val hasActiveSession = hasLiveOrStickyCallSession()
                 Log.w(
                     P2P_FORENSIC_TAG,
-                    "call_task_removed liveCalls=${liveCalls.size} hasActiveSession=$hasActiveSession terminationSuppressed=$bubbleSuppressedForTermination rootIntent=${rootIntent?.component}"
+                    "call_task_removed liveCalls=${liveCalls.size} hasActiveSession=$hasActiveSession terminationSuppressed=$bubbleSuppressedForTermination rootIntent=${rootIntent?.component} front=$phoneRecentsFront"
                 )
                 if (!hasActiveSession) return
-                // The phone app's one card stands for both its screens: swiped away, the hidden one goes with it.
-                if (hiddenFromRecents(rootIntent?.component?.className.orEmpty(), PhoneScreen.CALL) != null) {
-                    removePhoneTasks(this)
-                }
+                val removedBase = rootIntent?.component?.className.orEmpty()
+                // A hidden task (no card) was removed by Android, not swiped: the call screen holding the card stays.
+                if (removedTaskHeldCard(removedBase, phoneRecentsFront)) {
+                    // The phone app's one card stands for both its screens: swiped away, the hidden one goes with it.
+                    if (hiddenFromRecents(removedBase, PhoneScreen.CALL) != null) {
+                        removePhoneTasks(this)
+                    }
 
-                // Task was swiped from Recents: immediately clear activity-visible gate so the overlay
-                // pill can attach right away and anchor VISIBLE_APP_ADJ priority.
-                CallBubbleOverlay.isCallActivityVisible = false
+                    // Task was swiped from Recents: immediately clear activity-visible gate so the overlay
+                    // pill can attach right away and anchor VISIBLE_APP_ADJ priority.
+                    CallBubbleOverlay.isCallActivityVisible = false
+                }
                 acquireSurvivalWakeLockIfNeeded()
                 syncCallTasksInRecents()
                 isServiceExplicitlyStarted = false

@@ -1,7 +1,10 @@
 package com.caller
 
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneRecentsCardTest {
@@ -26,5 +29,27 @@ class PhoneRecentsCardTest {
         assertNull(hiddenFromRecents(MessagingActivity::class.java.name, PhoneScreen.CALL))
         assertNull(hiddenFromRecents(WidgetCallActivity::class.java.name, PhoneScreen.MAIN))
         assertNull(hiddenFromRecents("", PhoneScreen.CALL))
+    }
+
+    @Test
+    fun hiddenTaskRemovedByAndroidIsNotASwipe() {
+        // Call ringing over the home screen: Android trims the hidden main task, the call screen holds the card.
+        assertEquals(listOf(true, false, false), phoneTasks.map { removedTaskHeldCard(it, PhoneScreen.CALL) })
+        assertEquals(listOf(false, true, true), phoneTasks.map { removedTaskHeldCard(it, PhoneScreen.MAIN) })
+        assertEquals(listOf(true, true, true), phoneTasks.map { removedTaskHeldCard(it, null) })
+        assertTrue(removedTaskHeldCard(MessagingActivity::class.java.name, PhoneScreen.CALL))
+    }
+
+    @Test
+    fun onlyASwipedCardClosesTheCallScreen() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val service = File(folder, "MyInCallService.kt").readText().replace("\r\n", "\n")
+        val removed = service.substringAfter("override fun onTaskRemoved(").substringBefore("acquireSurvivalWakeLockIfNeeded()")
+        val guarded = removed.substringAfter("if (removedTaskHeldCard(removedBase, phoneRecentsFront)) {")
+        assertTrue(guarded.contains("removePhoneTasks(this)"))
+        assertTrue(guarded.contains("CallBubbleOverlay.isCallActivityVisible = false"))
+        assertEquals(1, Regex("removePhoneTasks\\(").findAll(removed).count())
+        val hostDestroyed = service.substringAfter("fun onCallUiHostDestroyed(").substringBefore("startNotificationRepost(")
+        assertFalse(hostDestroyed.contains("isCallActivityVisible = false"))
     }
 }
