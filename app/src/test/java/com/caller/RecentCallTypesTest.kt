@@ -11,7 +11,6 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.abs
 
 /** Recents must never draw a call someone made TO this phone as an outgoing call that "didn't connect". */
 class RecentCallTypesTest {
@@ -344,6 +343,9 @@ class AvatarInitialTest {
             assertTrue("$row divider under the text", text.contains("start = 86.dp"))
         }
         assertTrue("one height for every single-number row", single.contains(".heightIn(min = 66.dp)"))
+        // The user 2026-12-08 ("check the letter E"): a several-number card had its circle in the middle of the card.
+        assertTrue("circle beside the name", merged.contains("val circlePlace = Modifier.align(Alignment.Top).padding(top = 8.dp)"))
+        assertTrue("photo and letter both placed there", merged.contains("modifier = circlePlace") && merged.contains("RecentInitialBadge(entry.name, circlePlace,"))
     }
 
     @Test
@@ -354,67 +356,20 @@ class AvatarInitialTest {
     }
 }
 
-// The user 2026-12-04: the letters in the Recents circles sat low (H) or looked heavy at the top left (R). Only the rule
-// and the ink measurement can run here; the glyph itself is measured on the phone, in the phone's own font.
+// The user 2026-12-04: the letters in the circles sat low (H). The user 2026-12-08 ("see the left side curve, how much it
+// is gap"): pulled towards their ink, E, D and F sat right of centre. The letter's outline is centred, nothing else.
 class RecentBadgeInitialTest {
     @Test
-    fun aLetterWhoseInkIsCentredIsPlacedByItsOutline() {
-        assertEquals(10f, opticalAnchor(10f, 10f, 2f), 0.001f)
+    fun theLetterOutlineIsCentredNotPulledTowardsItsInk() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "MainActivity.kt").readText().replace("\r\n", "\n")
+        val draw = code.substringAfter("internal fun OpticallyCentredInitial(").substringBefore("\n}\n")
+        assertTrue(draw.contains("val anchorX = glyph?.outlineX ?:"))
+        assertTrue(draw.contains("val anchorY = glyph?.outlineY ?:"))
+        assertTrue(draw.contains("drawText(text, center.x - anchorX, center.y - anchorY, paint)"))
+        assertFalse("no ink pull", code.contains("inkCentre") || code.contains("opticalAnchor"))
     }
 
-    @Test
-    fun theAnchorMovesHalfWayToTheInkButNoFurtherThanTheLimit() {
-        assertEquals("half way", 9.25f, opticalAnchor(10f, 8.5f, 2f), 0.001f)
-        assertEquals("held at the limit", 8f, opticalAnchor(10f, 4f, 2f), 0.001f)
-        assertEquals("the other way too", 12f, opticalAnchor(10f, 20f, 2f), 0.001f)
-    }
-
-    @Test
-    fun theInkCentreIsWeightedByOpacity() {
-        // 4x2 image, row bytes 8 (padded like a bitmap row): one solid pixel at (0,0) and a half one at (3,1).
-        val alpha = ByteArray(16)
-        alpha[0] = 0xFF.toByte()
-        alpha[8 + 3] = 0x80.toByte()
-        val (x, y) = inkCentre(alpha, 4, 2, 8)!!
-        val w = 255.0 + 128.0
-        assertEquals(((255 * 0.5 + 128 * 3.5) / w).toFloat(), x, 0.001f)
-        assertEquals(((255 * 0.5 + 128 * 1.5) / w).toFloat(), y, 0.001f)
-        assertNull("nothing drawn", inkCentre(ByteArray(16), 4, 2, 8))
-    }
-
-    @Test
-    fun anLShapedLetterHasItsInkLowAndLeftOfItsOutlineCentre() {
-        // A 10x10 "L": the upright at the left, the foot at the bottom.
-        val alpha = ByteArray(100)
-        for (y in 0 until 10) alpha[y * 10] = 0xFF.toByte()
-        for (x in 0 until 10) alpha[9 * 10 + x] = 0xFF.toByte()
-        val (x, y) = inkCentre(alpha, 10, 10, 10)!!
-        assertTrue("left of 5: $x", x < 5f)
-        assertTrue("below 5: $y", y > 5f)
-    }
-
-    // Measured from the user's screenshot of 2026-12-03 20:40 (720 px wide, circles about 102 px, letter about 61.7 px):
-    // each letter's outline centre and ink centre, in px from the circle's centre (+x right, +y down). A cross-check of the
-    // rule, not numbers the app uses: after the move every letter's outline centre ends within 1 px of the circle's centre.
-    @Test
-    fun theLettersFromTheUsersScreenshotEndWithin1PxOfTheCircleCentre() {
-        val limit = 0.035f * 61.7f
-        val fixture = mapOf(
-            'S' to floatArrayOf(0.0f, 2.5f, 0.5f, 2.8f),
-            'H' to floatArrayOf(-1.0f, 2.5f, -0.6f, 2.4f),
-            'R' to floatArrayOf(0.5f, 2.5f, -1.0f, 1.1f),
-            'U' to floatArrayOf(0.0f, 3.0f, -0.3f, 4.2f)
-        )
-        for ((letter, m) in fixture) {
-            val moveX = -opticalAnchor(m[0], m[2], limit)
-            val moveY = -opticalAnchor(m[1], m[3], limit)
-            val outlineAfterX = m[0] + moveX
-            val outlineAfterY = m[1] + moveY
-            assertTrue("$letter outline x after: $outlineAfterX", abs(outlineAfterX) <= 1f)
-            assertTrue("$letter outline y after: $outlineAfterY", abs(outlineAfterY) <= 1f)
-            assertTrue("$letter moves up (it sat low): $moveY", moveY < -1.5f)
-        }
-    }
 }
 
 // The user 2026-12-04: "180042512… (21)" in Recents; no "…" is allowed, everything shown in full. A line too long for its
