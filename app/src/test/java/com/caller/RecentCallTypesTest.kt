@@ -154,6 +154,18 @@ class JustEndedCallsTest {
         assertTrue(beforeFirstRebuild.contains("val cachedContacts = loadContactsFromPreferences()"))
         assertTrue(beforeFirstRebuild.contains("uiState = uiState.copy(contacts = cachedContacts)"))
     }
+
+    // As Google Phone (247.0: "will display only filters and calls because it's the initial load"): "No recent calls yet"
+    // only after Recents' own first load, not while it is still loading (the user 2026-12-08).
+    @Test
+    fun noRecentCallsOnlyAfterRecentsFirstLoad() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "MainActivity.kt").readText().replace("\r\n", "\n")
+        val load = code.substringAfter("private suspend fun loadRecentCalls(").substringBefore("\n    }\n")
+        assertTrue("without permission and after a load", load.split("recentCallsLoaded = true").size - 1 == 2)
+        val recents = code.substringAfter("RecentNormalContent(").substringBefore("isPowerSaveMode = ")
+        assertTrue(recents.contains("isLoading = !recentCallsLoaded,"))
+    }
 }
 
 // The user's request 2026-12-03: not just "Didn't connect" or "Missed call", but what happened, why and when, for every

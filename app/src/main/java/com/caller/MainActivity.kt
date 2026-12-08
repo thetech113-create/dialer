@@ -484,6 +484,8 @@ data class AppGlobalState(
     val callState: CallState = CallState(),
     val profileName: String = "",
     val isLoading: Boolean = false,
+    // Recents' own first load: until it is done an empty list means "not loaded yet", not "no calls" (as Google Phone).
+    val recentCallsLoaded: Boolean = false,
     val selectedTab: Int = TAB_CONTACTS,
     val prefilledNumber: String = "",
     val recentSearchQuery: String = "",
@@ -1662,6 +1664,7 @@ class MainActivity : ComponentActivity() {
                                     recentCalls = uiState.recentCalls,
                                     groupedRecentCalls = uiState.groupedRecentCalls,
                                     isLoading = uiState.isLoading,
+                                    recentCallsLoaded = uiState.recentCallsLoaded,
                                     selectedTab = uiState.selectedTab,
                                     prefilledNumber = uiState.prefilledNumber,
                                     recentSearchQuery = uiState.recentSearchQuery,
@@ -3703,7 +3706,7 @@ class MainActivity : ComponentActivity() {
         if (!hasReadCallLogPermission()) {
             Log.w(P2P_FORENSIC_TAG, "recent_calls_load action=skip reason=missing_READ_CALL_LOG")
             withContext(Dispatchers.Main) {
-                if (uiState.isLoading) uiState = uiState.copy(isLoading = false)
+                if (uiState.isLoading || !uiState.recentCallsLoaded) uiState = uiState.copy(isLoading = false, recentCallsLoaded = true)
             }
             return uiState.groupedRecentCalls
         }
@@ -3720,7 +3723,8 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(
                     recentCalls = calls,
                     groupedRecentCalls = groupedCalls,
-                    isLoading = false
+                    isLoading = false,
+                    recentCallsLoaded = true
                 )
             }
             saveRecentCallsToPreferences(groupedCalls)
@@ -4213,6 +4217,7 @@ class MainActivity : ComponentActivity() {
         recentCalls: List<RecentCall>,
         groupedRecentCalls: List<GroupedRecentCall>,
         isLoading: Boolean,
+        recentCallsLoaded: Boolean,
         selectedTab: Int,
         prefilledNumber: String = "",
         recentSearchQuery: String,
@@ -4949,7 +4954,8 @@ class MainActivity : ComponentActivity() {
                             groupedRecentCalls = groupedRecentCalls,
                             digitMatchedContacts = digitMatchedContacts,
                             digitMatchedRecentCalls = digitMatchedRecentCalls,
-                            isLoading = isLoading,
+                            // Not the contacts' loading: "No recent calls yet" only once Recents' own first load is done.
+                            isLoading = !recentCallsLoaded,
                             isPowerSaveMode = isPowerSaveMode,
                             recentListState = recentListState,
                             onRefresh = onRefresh,
