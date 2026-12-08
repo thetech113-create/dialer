@@ -5965,7 +5965,6 @@ class MainActivity : ComponentActivity() {
         isLast: Boolean = true
     ) {
         val formattedNumber = remember(contact.phoneNumber) { formatPhoneNumberForDisplay(contact.phoneNumber) }
-        val avatarColor = remember(contact.name) { getAvatarColor(contact.name) }
         val oneUi = oneUiColors()
         val contactCardColor = oneUi.card
         val contactNestedCardColor = oneUi.chip
@@ -6014,7 +6013,7 @@ class MainActivity : ComponentActivity() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (profileBitmap != null) {
@@ -6022,55 +6021,35 @@ class MainActivity : ComponentActivity() {
                                 bitmap = profileBitmap!!.asImageBitmap(),
                                 contentDescription = "Profile Photo",
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(54.dp)
                                     .clip(CircleShape),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            val initialLetter = remember(contact.name) {
-                                avatarInitial(contact.name)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(avatarColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (initialLetter != null) {
-                                    Text(
-                                        text = initialLetter.toString(),
-                                        color = Color.White,
-                                        fontSize = avatarLetterSp(48f).sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.Person,
-                                        contentDescription = "Contact avatar",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(avatarIconDp(48f).dp)
-                                    )
-                                }
-                            }
+                            // The Recents row's circle (54 dp, letter optically centred).
+                            RecentInitialBadge(contact.name, opticalCentre = true)
                         }
 
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                        // As a Recents row: the text as tall as the circle, every row the same height, never cut off with "…".
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 66.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            FitText(
                                 text = contact.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = contactPrimaryTextColor
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                                minFontSize = 18.sp * 0.8f,
+                                color = contactPrimaryTextColor,
+                                fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = formattedNumber,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = contactSecondaryTextColor
-                            )
+                            FitText(formattedNumber, MaterialTheme.typography.bodyMedium, 14.sp * 0.8f, contactSecondaryTextColor)
                         }
+                        Spacer(modifier = Modifier.width(12.dp))
 
                         Box {
                             ContactActionButton(
@@ -6122,7 +6101,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (!isLast) {
                     androidx.compose.material3.Divider(
-                        modifier = Modifier.padding(start = 82.dp, end = 26.dp),
+                        modifier = Modifier.padding(start = 86.dp, end = 26.dp),
                         thickness = 1.dp,
                         color = oneUi.divider
                     )
@@ -6141,7 +6120,6 @@ class MainActivity : ComponentActivity() {
         isLast: Boolean = true,
         showNumberActions: Boolean = true // false = no ⋮ menu (Keypad search results)
     ) {
-        val avatarColor = remember(entry.name) { getAvatarColor(entry.name) }
         val numberRows = remember(entry.sourceContacts, entry.phoneNumbers) {
             if (entry.sourceContacts.isNotEmpty()) {
                 entry.sourceContacts
@@ -6200,7 +6178,7 @@ class MainActivity : ComponentActivity() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (profileBitmap != null) {
@@ -6208,47 +6186,25 @@ class MainActivity : ComponentActivity() {
                             bitmap = profileBitmap!!.asImageBitmap(),
                             contentDescription = "Profile Photo",
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(54.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
                     } else {
-                        val initialLetter = remember(entry.name) {
-                            avatarInitial(entry.name)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(avatarColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (initialLetter != null) {
-                                Text(
-                                    text = initialLetter.toString(),
-                                    color = Color.White,
-                                    fontSize = avatarLetterSp(48f).sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = "Contact avatar",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(avatarIconDp(48f).dp)
-                                )
-                            }
-                        }
+                        // The Recents row's circle (54 dp, letter optically centred).
+                        RecentInitialBadge(entry.name, opticalCentre = true)
                     }
 
-                    Spacer(modifier = Modifier.width(16.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        // As a Recents row: the whole name, never cut off with "…" (a long one gets a little smaller).
+                        FitText(
                             text = entry.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = contactPrimaryTextColor
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                            minFontSize = 18.sp * 0.8f,
+                            color = contactPrimaryTextColor,
+                            fontWeight = FontWeight.Medium
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         numberRows.forEachIndexed { index, (phoneNumber, sourceContact) ->
@@ -6267,13 +6223,12 @@ class MainActivity : ComponentActivity() {
                                         .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = formattedPhoneNumber,
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = contactSecondaryTextColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    FitText(
+                                        formattedPhoneNumber,
+                                        MaterialTheme.typography.bodyMedium,
+                                        14.sp * 0.8f,
+                                        contactSecondaryTextColor,
+                                        Modifier.weight(1f)
                                     )
                                     if (showNumberActions) Spacer(modifier = Modifier.width(8.dp))
                                     // No ⋮ button: keep its 42dp height so rows keep the same spacing as Contacts.
@@ -6341,7 +6296,7 @@ class MainActivity : ComponentActivity() {
             }
             if (!isLast) {
                 androidx.compose.material3.Divider(
-                    modifier = Modifier.padding(start = 82.dp, end = 26.dp),
+                    modifier = Modifier.padding(start = 86.dp, end = 26.dp),
                     thickness = 1.dp,
                     color = oneUi.divider
                 )

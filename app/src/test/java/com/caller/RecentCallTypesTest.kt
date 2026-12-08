@@ -318,14 +318,32 @@ class AvatarInitialTest {
     }
 
     // The user 2026-12-03: the letter and the person icon were too small for their circle. The circles keep their size
-    // (Recents 54 dp, Contacts 48 dp, the person screen 80 dp); the letter is 0.6 and the icon 0.65 of the circle.
+    // (Recents 54 dp, the person screen 80 dp; Contacts was 48 dp, the Recents circle since 8.10.192); the letter is 0.6
+    // and the icon 0.65 of the circle.
     @Test
     fun theLetterAndIconFillTheCircle() {
         assertEquals("Recents letter (was 22)", 32.4f, avatarLetterSp(54f), 0.05f)
         assertEquals("Recents icon (was 28)", 35.1f, avatarIconDp(54f), 0.05f)
-        assertEquals("Contacts letter (was 20)", 28.8f, avatarLetterSp(48f), 0.05f)
-        assertEquals("Contacts icon (was 24)", 31.2f, avatarIconDp(48f), 0.05f)
+        assertEquals("a 48 dp circle's letter (was 20)", 28.8f, avatarLetterSp(48f), 0.05f)
+        assertEquals("a 48 dp circle's icon (was 24)", 31.2f, avatarIconDp(48f), 0.05f)
         assertEquals("the person screen", 48f, avatarLetterSp(80f), 0.05f)
+    }
+
+    // The user 2026-12-08 "clone recent into contact": both Contacts rows use the Recents row's circle, name and lines.
+    @Test
+    fun contactRowsUseTheRecentsRowLook() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "MainActivity.kt").readText().replace("\r\n", "\n")
+        val single = code.substringAfter("    fun ContactItem(").substringBefore("    fun MergedContactItem(")
+        val merged = code.substringAfter("    fun MergedContactItem(").substringBefore("    private fun RecentInitialBadge(")
+        for ((row, text) in listOf("ContactItem" to single, "MergedContactItem" to merged)) {
+            assertTrue("$row circle", text.contains("RecentInitialBadge(") && text.contains("opticalCentre = true"))
+            assertTrue("$row photo as big as the circle", text.contains(".size(54.dp)") && !text.contains("48.dp"))
+            assertTrue("$row name as in Recents", text.contains("titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp)"))
+            assertTrue("$row never \u2026", !text.contains("TextOverflow.Ellipsis"))
+            assertTrue("$row divider under the text", text.contains("start = 86.dp"))
+        }
+        assertTrue("one height for every single-number row", single.contains(".heightIn(min = 66.dp)"))
     }
 
     @Test
