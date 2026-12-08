@@ -89,8 +89,11 @@ private const val PHONE = "(?:phone|fone|phon|pone)"
 private val heyPhone = Regex("""\b$HEY ?$PHONE\b""")
 private val heyOrPhone = Regex("""^$HEY\b|\b$PHONE\b""")
 
-/** True when one of the recognizer's guesses has "Hey Phone" in it. */
-internal fun isHeyPhone(heard: List<String>): Boolean = heard.any { heyPhone.containsMatchIn(assistantNameKey(it)) }
+/**
+ * "Hey Phone" as the recognizer wrote it ("hai phone", "he phone", ...) when one of its guesses has it, else null. Only
+ * those two words go to the log.
+ */
+internal fun heyPhoneSaid(heard: List<String>): String? = heard.firstNotNullOfOrNull { heyPhone.find(assistantNameKey(it))?.value }
 
 /** The best guess when it was nearly "Hey Phone", for the log. Nothing else that was said is written down. */
 internal fun heyPhoneNearMiss(heard: List<String>): String? =
@@ -187,6 +190,10 @@ internal object HeyPhone {
 
     /** Other recordings seen as a session began (and whether it was on the phone's recognizer), until it is known whose. */
     private var suspectedOwn: Pair<Set<Int>, Boolean>? = null
+
+    /** When the phone itself last played sound (a video, music), and the session a "Hey Phone" was last ignored in. */
+    private var phoneSoundAt = 0L
+    private var ignoredIn: Session? = null
 
     /** Why the steady microphone is not used; null = it is. */
     private var steadyProblem by mutableStateOf<String?>(null)
@@ -389,7 +396,8 @@ internal object HeyPhone {
             current.over(null)
             if (steadyProblem != null) return
         }
-        // Music goes on: given the sound, the recognizer does not ask for it to stop.
+        // Music goes on: given the sound, the recognizer does not ask for it to stop. Remembered for onHeyPhone.
+        phonePlaysSound(context)
         val reason = waitReason(context, otherRecording = others && session == null, overMusic = true)
         if (reason != null || others) {
             stop("waiting=${reason ?: "recording"}")
@@ -491,8 +499,25 @@ internal object HeyPhone {
         heyPhoneRetryMs(error)?.let { handler.postDelayed(::listen, it) }
     }
 
-    private fun onHeyPhone() {
-        Log.w(HEY_PHONE_TAG, "heard in_app=${front != null} steady=${ear != null}")
+    /**
+     * Whether the phone itself plays sound now or did in the last 3 s. The steady microphone hears it too: during YouTube
+     * Shorts a voice in a video opened the assistant, nobody had spoken (the user 2026-12-08 17:14).
+     */
+    private fun phonePlaysSound(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (context.getSystemService(AudioManager::class.java).isMusicActive) phoneSoundAt = now
+        return phoneSoundAt != 0L && now - phoneSoundAt < 3_000
+    }
+
+    /** Opens the assistant, unless the phone plays sound; false = not opened. */
+    private fun onHeyPhone(said: String): Boolean {
+        val context = front ?: service
+        if (context != null && phonePlaysSound(context)) {
+            if (ignoredIn !== session) Log.w(HEY_PHONE_TAG, "not_it said=$said phone_sound=true")
+            ignoredIn = session
+            return false
+        }
+        Log.w(HEY_PHONE_TAG, "heard said=$said in_app=${front != null} steady=${ear != null}")
         stop("heard")
         val activity = front
         if (activity != null) {
@@ -505,6 +530,7 @@ internal object HeyPhone {
             Log.w(HEY_PHONE_TAG, "assistant_did_not_open")
             restart()
         }, 3_000)
+        return true
     }
 
     /** The answers for one time of listening; they are ignored once it is over. */
@@ -539,7 +565,7 @@ internal object HeyPhone {
             val heard = recognizedWords(words).filter { it.isNotBlank() }
             if (heard.isNotEmpty()) last = heard
             if (heard.isNotEmpty() && onDevice) (front ?: service)?.let(HeyPhoneSetting::setHearsOnDevice)
-            if (isHeyPhone(heard)) onHeyPhone()
+            heyPhoneSaid(heard)?.let { onHeyPhone(it) }
         }
 
         private fun logLong(error: Int?) {
@@ -578,10 +604,8 @@ internal object HeyPhone {
         override fun onResults(results: Bundle?) {
             if (!isCurrent) return
             val heard = recognizedWords(results)
-            if (isHeyPhone(heard)) {
-                onHeyPhone()
-                return
-            }
+            val said = heyPhoneSaid(heard)
+            if (said != null && onHeyPhone(said)) return
             if (sound != null) {
                 check(results)
                 over(null)

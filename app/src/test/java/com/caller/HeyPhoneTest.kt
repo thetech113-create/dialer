@@ -5,6 +5,7 @@ import android.speech.SpeechRecognizer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,17 +17,17 @@ class HeyPhoneTest {
     @Test
     fun heyPhoneIsFoundHoweverTheRecognizerWritesIt() {
         for (heard in listOf("Hey Phone", "hey, phone!", "hi phone", "Hay phone", "he phone", "hey fone", "heyphone", "hey phone call Appa", "okay hey phone")) {
-            assertTrue(heard, isHeyPhone(listOf(heard)))
+            assertNotNull(heard, heyPhoneSaid(listOf(heard)))
         }
-        assertTrue("a lower guess counts too", isHeyPhone(listOf("they phone", "hey phone")))
+        assertEquals("a lower guess counts too", "hey phone", heyPhoneSaid(listOf("they phone", "Hey, Phone")))
     }
 
     @Test
     fun otherTalkIsNotHeyPhone() {
         for (heard in listOf("", "phone", "the phone is ringing", "they phone", "he phoned me", "hey Vaughn", "here for you", "careful", "hey call my phone", "telephone")) {
-            assertFalse(heard, isHeyPhone(listOf(heard)))
+            assertNull(heard, heyPhoneSaid(listOf(heard)))
         }
-        assertFalse(isHeyPhone(emptyList()))
+        assertNull(heyPhoneSaid(emptyList()))
     }
 
     // Not during calls, and not over music: the recognizer would stop it.
