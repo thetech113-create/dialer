@@ -117,6 +117,19 @@ class JustEndedCallsTest {
         val service = File(folder, "MyInCallService.kt").readText()
         assertTrue(service.contains("JustEndedCalls.add("))
     }
+
+    // Log 2026-11-21: every Recents rebuild took 3-5 s (66 s in the background with power saving): the own-number check
+    // asked Android for the SIM list for each of the 1,000 call-log rows. It is read once per rebuild now.
+    @Test
+    fun theOwnNumbersAreReadOncePerRebuildNotPerRow() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "MainActivity.kt").readText().replace("\r\n", "\n")
+        val build = code.substringAfter("internal fun buildRecentCallsSnapshot(").substringBefore("\n}\n")
+        assertEquals(1, Regex("ownNumberCallFilter[(]").findAll(build).count())
+        assertTrue("read before the rows", build.indexOf("ownNumberCallFilter(") < build.indexOf("callRows.forEach { row ->"))
+        assertEquals(2, Regex("isOwnNumber[(]").findAll(build).count())
+        assertFalse(code.contains("shouldFilterCallHistoryItem"))
+    }
 }
 
 // The user's request 2026-12-03: not just "Didn't connect" or "Missed call", but what happened, why and when, for every

@@ -898,8 +898,10 @@ internal fun buildRecentCallsSnapshot(context: Context, contacts: List<Contact>)
         (if (allowSystemFallback) getSystemContactName(phoneNumber, context) else null)
             ?: formatPhoneNumberForDisplay(phoneNumber)
 
+    // Read once for all rows: it asks Android for the SIM list (see ownNumberCallFilter).
+    val isOwnNumber = AccountDeviceHistoryManager.ownNumberCallFilter(context)
     callRows.forEach { row ->
-        if (AccountDeviceHistoryManager.shouldFilterCallHistoryItem(context, row.phoneNumber, row.callType)) {
+        if (isOwnNumber(row.phoneNumber)) {
             return@forEach
         }
         val appName = storedNameFor(row.phoneNumber) ?: sharedP2PNameFor(row.phoneNumber)
@@ -929,8 +931,7 @@ internal fun buildRecentCallsSnapshot(context: Context, contacts: List<Contact>)
         .forEach { record ->
             val callType = recentCallTypeFor(record.callTypeInt)
 
-            if (AccountDeviceHistoryManager.shouldFilterCallHistoryItem(
-                    context, record.remoteNumber, callType, record.sourceDeviceId)) {
+            if (isOwnNumber(record.remoteNumber)) {
                 return@forEach
             }
 

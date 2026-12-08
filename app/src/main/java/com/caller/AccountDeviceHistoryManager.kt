@@ -2311,37 +2311,39 @@ object AccountDeviceHistoryManager {
         return list
     }
 
-    fun shouldFilterCallHistoryItem(
-        context: Context,
-        remoteNumber: String,
-        callType: CallType,
-        sourceDeviceId: String = ""
-    ): Boolean {
-        if (!isFilteringEnabled(context)) return false
-        if (remoteNumber.isBlank()) return false
+    /**
+     * The check that hides calls with this phone's own numbers. The setting and the own numbers (an Android SIM query)
+     * are read once here, and Recents checks each of its up to 1,000 rows with the returned check. Reading them for
+     * every row made each Recents rebuild take 3-5 s, and over a minute in the background with power saving (log
+     * 2026-11-21).
+     */
+    fun ownNumberCallFilter(context: Context): (remoteNumber: String) -> Boolean {
+        if (!isFilteringEnabled(context)) return { false }
 
         val ownVerifiedNumbers = getVerifiedNumbers(context)
-        if (ownVerifiedNumbers.isEmpty()) return false
+        if (ownVerifiedNumbers.isEmpty()) return { false }
+        val ownSnapshots = ownVerifiedNumbers.map { buildP2PNumberSnapshot(it) }
 
-        val remoteSnapshot = buildP2PNumberSnapshot(remoteNumber)
-        val remoteKeys = remoteSnapshot.lookupKeys.toSet()
-        val remoteLast10 = remoteSnapshot.last10
+        return filter@{ remoteNumber ->
+            if (remoteNumber.isBlank()) return@filter false
 
-        val matchesOwnNumber = ownVerifiedNumbers.any { ownNum ->
-            val ownSnap = buildP2PNumberSnapshot(ownNum)
-            (ownSnap.last10.length == 10 && ownSnap.last10 == remoteLast10) ||
-                ownSnap.lookupKeys.toSet().intersect(remoteKeys).isNotEmpty()
+            val remoteSnapshot = buildP2PNumberSnapshot(remoteNumber)
+            val remoteKeys = remoteSnapshot.lookupKeys.toSet()
+            val remoteLast10 = remoteSnapshot.last10
+
+            val matchesOwnNumber = ownSnapshots.any { ownSnap ->
+                (ownSnap.last10.length == 10 && ownSnap.last10 == remoteLast10) ||
+                    ownSnap.lookupKeys.toSet().intersect(remoteKeys).isNotEmpty()
+            }
+
+            if (matchesOwnNumber) {
+                Log.w(
+                    P2P_FORENSIC_TAG,
+                    "account_device_filtering action=hide_entry remoteNumber=${maskP2PNumberForLog(remoteNumber)} device=${getCurrentDeviceName(context)}"
+                )
+            }
+            matchesOwnNumber
         }
-
-        if (matchesOwnNumber) {
-            Log.w(
-                P2P_FORENSIC_TAG,
-                "account_device_filtering action=hide_entry remoteNumber=${maskP2PNumberForLog(remoteNumber)} device=${getCurrentDeviceName(context)}"
-            )
-            return true
-        }
-
-        return false
     }
 
     private fun toast(context: Context, msg: String) {
