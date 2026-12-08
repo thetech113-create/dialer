@@ -142,6 +142,18 @@ class JustEndedCallsTest {
         assertTrue(beforeContent.contains("uiState = uiState.copy(groupedRecentCalls = loadRecentCallsFromPreferences())"))
         assertEquals("read in one place only", 1, Regex("(?<!fun )loadRecentCallsFromPreferences[(][)]").findAll(code).count())
     }
+
+    // The user 2026-12-08: while opening, Recents went from the saved list to bare numbers and back to names. The first
+    // rebuild started in onCreate before any contacts were known; the saved contacts are now in place before it starts.
+    @Test
+    fun theFirstRebuildHasTheSavedContacts() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val code = File(folder, "MainActivity.kt").readText().replace("\r\n", "\n")
+        val onCreate = code.substringAfter("override fun onCreate(savedInstanceState: Bundle?) {")
+        val beforeFirstRebuild = onCreate.substringBefore("handleIncomingCallIntent()")
+        assertTrue(beforeFirstRebuild.contains("val cachedContacts = loadContactsFromPreferences()"))
+        assertTrue(beforeFirstRebuild.contains("uiState = uiState.copy(contacts = cachedContacts)"))
+    }
 }
 
 // The user's request 2026-12-03: not just "Didn't connect" or "Missed call", but what happened, why and when, for every

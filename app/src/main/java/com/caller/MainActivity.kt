@@ -1451,14 +1451,24 @@ class MainActivity : ComponentActivity() {
         sharedPreferences = dpsContext.getSharedPreferences("recent_calls", MODE_PRIVATE)
         contactMergeDecisions = loadContactMergeDecisions()
         restoreSavedMainState(savedInstanceState)
+        val savedListStartMs = android.os.SystemClock.elapsedRealtime()
+        // The saved contacts come before the first Recents rebuild (handleIncomingCallIntent, below), which names each
+        // call from them. It ran without them and showed numbers until the next rebuild (the user 2026-12-08: the saved
+        // list, then numbers, then the names again).
+        if (hasReadContactsPermission()) {
+            val cachedContacts = loadContactsFromPreferences()
+            if (cachedContacts.isNotEmpty()) {
+                uiState = uiState.copy(contacts = cachedContacts)
+                enqueueDuplicateContactCandidate(cachedContacts)
+            }
+        }
         // Recents shows the saved list from the first frame (the user 2026-12-08: it showed "No recent calls yet" for a
         // moment, then the list). The fresh list replaces it about 0.3 s later.
         if (hasReadCallLogPermission()) {
-            val savedListStartMs = android.os.SystemClock.elapsedRealtime()
             uiState = uiState.copy(groupedRecentCalls = loadRecentCallsFromPreferences())
             Log.w(
                 P2P_FORENSIC_TAG,
-                "recent_calls_saved_list action=shown groups=${uiState.groupedRecentCalls.size} ms=${android.os.SystemClock.elapsedRealtime() - savedListStartMs}"
+                "recent_calls_saved_list action=shown groups=${uiState.groupedRecentCalls.size} contacts=${uiState.contacts.size} ms=${android.os.SystemClock.elapsedRealtime() - savedListStartMs}"
             )
         }
         refreshPowerSaveModeState("create")
@@ -2132,13 +2142,6 @@ class MainActivity : ComponentActivity() {
         }
 
         window.decorView.post {
-            if (hasReadContactsPermission()) {
-                val cachedContacts = loadContactsFromPreferences()
-                if (cachedContacts.isNotEmpty()) {
-                    uiState = uiState.copy(contacts = cachedContacts)
-                    enqueueDuplicateContactCandidate(cachedContacts)
-                }
-            }
             checkPermissionsAndLoadContacts()
             loadProfileBackup()
             autoRestoreBackupIfCleared()
