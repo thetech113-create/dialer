@@ -4950,10 +4950,30 @@ class MyInCallService : InCallService() {
                         )
                         .build()
                 } else notification
-                // The lock screen shows this public version (8.10.28-8.10.29 had one; 8.10.30 removed it and the OPPO
-                // lock screen has shown only "Phone & Messages 00:11, 1 notification" since). An exact copy, so the
-                // lock screen has the same name, timer, Mute, Speaker and Hang up as the shade.
-                shown.publicVersion = shown.clone()
+                // The lock screen shows this public version while the phone hides notification content there
+                // (8.10.30 removed it: "Phone & Messages 00:11, 1 notification"). Android shows it only as its one-line
+                // view, and a call's one-line view has no buttons (8.10.196 on the OPPO: name and timer only), so the
+                // lock screen gets its own row with the name, timer, Mute, Speaker and Hang up.
+                val lockRow = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
+                    setTextViewText(R.id.call_lock_name, displayName)
+                    setChronometer(R.id.call_lock_timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - shown.`when`), null, true)
+                    setImageViewResource(R.id.call_lock_mute, if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white)
+                    setContentDescription(R.id.call_lock_mute, muteLabel)
+                    setContentDescription(R.id.call_lock_speaker, speakerLabel)
+                    // Muted or on speaker: that button's icon turns the call-timer green.
+                    val timerGreen = android.graphics.Color.parseColor("#7CE38B")
+                    if (syncState?.isMuted == true) setInt(R.id.call_lock_mute, "setColorFilter", timerGreen)
+                    if (syncState?.isSpeakerOn == true) setInt(R.id.call_lock_speaker, "setColorFilter", timerGreen)
+                    setOnClickPendingIntent(R.id.call_lock_mute, mutePendingIntent)
+                    setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)
+                    setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())
+                }
+                shown.publicVersion = NotificationCompat.Builder(this, channelId)
+                    .setSmallIcon(R.drawable.ic_stat_call)
+                    .setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setContentIntent(pendingIntent)
+                    .setCustomContentView(lockRow)
+                    .build()
                 return shown.applyLockedForegroundFlags()
             }
 

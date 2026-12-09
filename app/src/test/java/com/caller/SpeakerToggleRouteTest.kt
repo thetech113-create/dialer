@@ -195,16 +195,30 @@ class CallAudioButtonsTest {
         assertEquals(1, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
     }
 
-    // The user 2026-12-09: the lock screen showed the call only as "Phone & Messages 00:11, 1 notification". It showed
-    // the call with its buttons while 8.10.28-8.10.29 had a public version; 8.10.30 removed it.
+    // The user 2026-12-09: the lock screen showed the call only as "Phone & Messages 00:11, 1 notification", then (a
+    // copy as public version, 8.10.196) name and timer without buttons: a hidden-content lock screen shows only the
+    // one-line view. The lock screen gets its own row with the buttons.
     @Test
-    fun theLockScreenShowsTheSameCallNotification() {
+    fun theLockScreenGetsItsOwnRowWithTheButtons() {
         val builder = service.substringAfter("private fun buildUnifiedOngoingCallNotification(")
             .substringBefore("private fun buildImmediateCallNotification(")
-        val tail = builder.substringAfter("val shown = ")
-        // The copy is taken after Speaker is added back, so it has every button the shade has.
-        assertTrue(tail.indexOf(".addAction(") < tail.indexOf("shown.publicVersion = shown.clone()"))
-        assertTrue(tail.contains("return shown.applyLockedForegroundFlags()"))
+        val row = builder.substringAfter("val lockRow = ").substringBefore("return shown.applyLockedForegroundFlags()")
+        assertTrue(row.contains("R.layout.notification_call_lock_row"))
+        assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_mute, mutePendingIntent)"))
+        assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)"))
+        assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())"))
+        assertTrue(row.contains("shown.publicVersion = NotificationCompat.Builder("))
+        assertTrue(row.contains(".setCustomContentView(lockRow)"))
+        // Only methods a notification row may call: anything else and the phone cannot draw the notification.
+        val calls = Regex("""(?<![.\w])(set\w+)\(""").findAll(row.substringBefore("shown.publicVersion"))
+            .map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("setTextViewText", "setChronometer", "setImageViewResource", "setContentDescription", "setInt", "setOnClickPendingIntent"), calls)
+        assertTrue(Regex("""setInt\([^,]+, "(\w+)"""").findAll(row).all { it.groupValues[1] == "setColorFilter" })
+
+        val layout = listOf("src/main/res/layout", "app/src/main/res/layout").map(::File).first { it.exists() }
+            .resolve("notification_call_lock_row.xml").readText()
+        val views = Regex("""<(\w+)\s""").findAll(layout).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("LinearLayout", "TextView", "Chronometer", "ImageButton"), views)
     }
 
     @Test

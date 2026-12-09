@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The call on the lock screen while the phone hides notification content there: Android then shows only the
+     one-line view, so this row carries the name, timer, Mute, Speaker and Hang up itself. Only views that a
+     notification's RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageButton). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/call_lock_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
+
+        <Chronometer
+            android:id="@+id/call_lock_timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
+    </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/call_lock_mute"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/call_lock_button_bg"
+        android:backgroundTint="#5F6368"
+        android:contentDescription="Mute"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_mute_white" />
+
+    <ImageButton
+        android:id="@+id/call_lock_speaker"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/call_lock_button_bg"
+        android:backgroundTint="#5F6368"
+        android:contentDescription="Speaker"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_speaker_white" />
+
+    <ImageButton
+        android:id="@+id/call_lock_hang_up"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/call_lock_button_bg"
+        android:backgroundTint="#F03E3E"
+        android:contentDescription="Hang up"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_call_end_white" />
+</LinearLayout>
