@@ -3108,7 +3108,10 @@ class MyInCallService : InCallService() {
                     state.primaryState,
                     state.primaryNumber,
                     state.primaryName,
-                    state.isConference.toString()
+                    state.isConference.toString(),
+                    // Mute and speaker too: otherwise the buttons kept saying "Mute" after the call was muted.
+                    state.isMuted.toString(),
+                    state.isSpeakerOn.toString()
                 ).joinToString("|")
             }
 
@@ -3822,6 +3825,7 @@ class MyInCallService : InCallService() {
                     if (change != null && speakerKeeper.isUnwantedSwitch(change.from, change.to, change.askedByApp)) {
                         keepSpeaker(screenOn)
                     }
+                    CallBubbleOverlay.showAudioState(state.isMuted, state.route == CallAudioState.ROUTE_SPEAKER)
                 }
                 syncCalls()
             }
@@ -4909,7 +4913,7 @@ class MyInCallService : InCallService() {
                 val speakerLabel = if (syncState?.isSpeakerOn == true) "Earpiece" else "Speaker"
 
                 val muteAction = NotificationCompat.Action.Builder(
-                    R.drawable.ic_mute_white,
+                    if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white,
                     muteLabel,
                     mutePendingIntent
                 ).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MUTE).build()
@@ -4923,7 +4927,25 @@ class MyInCallService : InCallService() {
                 builder.addAction(muteAction)
                 builder.addAction(speakerAction)
 
-                return builder.build().applyLockedForegroundFlags()
+                // androidx core 1.13.1 CallStyle keeps one of these two buttons on an ongoing call: it holds a slot for
+                // an Answer button that an ongoing call never has, so Speaker was dropped. Android 12+ itself shows
+                // hang-up plus two buttons, so Speaker is put back on the platform's own builder.
+                val notification = builder.build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    notification.actions.orEmpty().none { it.actionIntent == speakerPendingIntent }
+                ) {
+                    return android.app.Notification.Builder.recoverBuilder(this, notification)
+                        .addAction(
+                            android.app.Notification.Action.Builder(
+                                android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_speaker_white),
+                                speakerLabel,
+                                speakerPendingIntent
+                            ).build()
+                        )
+                        .build()
+                        .applyLockedForegroundFlags()
+                }
+                return notification.applyLockedForegroundFlags()
             }
 
             private fun buildImmediateCallNotification(phoneNumber: String, contactName: String, isConf: Boolean, callState: String = "ACTIVE"): android.app.Notification {

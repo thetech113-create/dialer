@@ -168,3 +168,45 @@ class SpeakerKeeperTest {
         assertTrue(proximityIsNear(3f, 10f))
     }
 }
+
+// The user 2026-12-09: muting worked, but the call notification did not show it, it had no Speaker button, and the
+// floating call pill had neither button.
+class CallAudioButtonsTest {
+    private val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+    private val service = File(folder, "MyInCallService.kt").readText()
+    private val bubble = File(folder, "CallBubbleOverlay.kt").readText()
+
+    @Test
+    fun theNotificationIsRebuiltWhenMuteOrSpeakerChanges() {
+        // The refresh loop skips a rebuild while this key is unchanged; without mute and speaker in it, "Mute" stayed.
+        val key = service.substringAfter("private fun buildNotificationStateKey(").substringBefore(".joinToString(")
+        assertTrue(key.contains("state.isMuted"))
+        assertTrue(key.contains("state.isSpeakerOn"))
+    }
+
+    @Test
+    fun theNotificationShowsAMutedMicAndKeepsItsSpeakerButton() {
+        val builder = service.substringAfter("private fun buildUnifiedOngoingCallNotification(")
+            .substringBefore("private fun buildImmediateCallNotification(")
+        assertTrue(builder.contains("if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white"))
+        // androidx core 1.13.1 drops the second button of an ongoing CallStyle; it is added back only when missing.
+        assertTrue(builder.contains("notification.actions.orEmpty().none { it.actionIntent == speakerPendingIntent }"))
+        assertTrue(builder.contains("recoverBuilder(this, notification)"))
+        assertEquals(2, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
+    }
+
+    @Test
+    fun thePillHasMuteAndSpeakerThatFollowTheCall() {
+        val pill = bubble.substringAfter("pill.addView(name)").substringBefore("root.addView(pill)")
+        assertTrue(pill.indexOf("pill.addView(mute)") < pill.indexOf("pill.addView(speaker)"))
+        assertTrue(pill.indexOf("pill.addView(speaker)") < pill.indexOf("pill.addView(hangUp)"))
+        // The same toggles as the call screen.
+        assertTrue(bubble.contains("toggleMute(appContext, state.isMuted)"))
+        assertTrue(bubble.contains("toggleSpeaker(appContext, state.isSpeakerOn)"))
+        // Every audio change of the call reaches the pill, whoever made it (call screen, notification, pill).
+        val audioChanged = service.substringAfter("override fun onCallAudioStateChanged(").substringBefore("override fun onSilenceRinger(")
+        assertTrue(audioChanged.contains("CallBubbleOverlay.showAudioState(state.isMuted, state.route == CallAudioState.ROUTE_SPEAKER)"))
+        val hidden = bubble.substringAfter("fun hide(context: Context)")
+        assertTrue(hidden.contains("muteButton = null") && hidden.contains("speakerButton = null"))
+    }
+}

@@ -29,6 +29,8 @@ object CallBubbleOverlay {
     private var pillContainer: LinearLayout? = null
     private var nameView: TextView? = null
     private var timerView: TextView? = null
+    private var muteButton: android.widget.ImageView? = null
+    private var speakerButton: android.widget.ImageView? = null
     private var windowManagerRef: WindowManager? = null
 
     private var activeConnectedAtMillis: Long = 0L
@@ -226,6 +228,28 @@ object CallBubbleOverlay {
         pillContainer?.background = UnifiedUiSystem.createPillBackground(context, palette)
         nameView?.setTextColor(palette.textPrimaryArgb)
         timerView?.setTextColor(palette.timerAccentArgb)
+    }
+
+    /** Called on every audio change of the call, so the pill's Mute and Speaker show what the call really has. */
+    fun showAudioState(muted: Boolean, speakerOn: Boolean) {
+        handler.post { applyAudioState(muted, speakerOn) }
+    }
+
+    /** Filled while on, and a crossed-out mic while muted, like the call screen's buttons. */
+    private fun applyAudioState(muted: Boolean, speakerOn: Boolean) {
+        val mute = muteButton ?: return
+        val speaker = speakerButton ?: return
+        val palette = UnifiedUiSystem.palette(mute.context)
+        mute.setImageResource(if (muted) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white)
+        mute.contentDescription = if (muted) "Unmute" else "Mute"
+        listOf(mute to muted, speaker to speakerOn).forEach { (button, on) ->
+            button.isSelected = on
+            button.setColorFilter(if (on) palette.bgTopArgb else palette.textPrimaryArgb)
+            button.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (on) palette.textPrimaryArgb else android.graphics.Color.TRANSPARENT)
+            }
+        }
     }
 
     private val ticker = object : Runnable {
@@ -486,6 +510,28 @@ object CallBubbleOverlay {
                 }
             }
 
+            fun audioToggle(icon: Int, label: String, onTap: (UnifiedCallState) -> Unit) =
+                android.widget.ImageView(appContext).apply {
+                    setImageResource(icon)
+                    contentDescription = label
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(dp(5), dp(5), dp(5), dp(5))
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(4) }
+                    setOnClickListener {
+                        scheduleAutoCollapse()
+                        MyInCallService.getInstance()?.getCurrentCallStateFromSync()?.let(onTap)
+                    }
+                }
+            val mute = audioToggle(R.drawable.ic_mute_white, "Mute") { state ->
+                toggleMute(appContext, state.isMuted) { muted -> applyAudioState(muted, state.isSpeakerOn) }
+            }
+            val speaker = audioToggle(R.drawable.ic_speaker_white, "Speaker") { state ->
+                toggleSpeaker(appContext, state.isSpeakerOn) { on -> applyAudioState(state.isMuted, on) }
+            }
+            muteButton = mute
+            speakerButton = speaker
+            MyInCallService.getInstance()?.getCurrentCallStateFromSync()?.let { applyAudioState(it.isMuted, it.isSpeakerOn) }
+
             val root = android.widget.FrameLayout(appContext)
 
             val dot = android.widget.ImageView(appContext).apply {
@@ -507,6 +553,8 @@ object CallBubbleOverlay {
 
             pill.addView(name)
             pill.addView(timer)
+            pill.addView(mute)
+            pill.addView(speaker)
             pill.addView(hangUp)
 
             root.addView(pill)
@@ -606,6 +654,8 @@ object CallBubbleOverlay {
         triggerDot = null
         nameView = null
         timerView = null
+        muteButton = null
+        speakerButton = null
         windowManagerRef = null
         activeConnectedAtMillis = 0L
         runCatching {
