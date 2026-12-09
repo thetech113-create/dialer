@@ -135,8 +135,8 @@ object Constants {
 internal object NotificationChannelIds {
     const val INCOMING_CALL = "incoming_call_v5"
     const val INCOMING_CALL_QUIET = "incoming_call_quiet_v2"
-    const val ONGOING_CALL = "ongoing_call_v6"
-    const val ANSWERED_CALL_BANNER = "answered_call_banner_v3"
+    const val ONGOING_CALL = "ongoing_call_v7"
+    const val ANSWERED_CALL_BANNER = "answered_call_banner_v4"
     const val CALL_SERVICE = "call_service_v2"
     const val PROCESS_WARMUP = "process_warmup_v2"
     const val CRITICAL_CALL = "critical_call_v2"
@@ -149,8 +149,8 @@ internal object NotificationChannelIds {
     val REPLACES: Map<String, String> = mapOf(
         INCOMING_CALL to "call_channel_v4",
         INCOMING_CALL_QUIET to "incoming_call_quiet_v1",
-        ONGOING_CALL to "ongoing_call_channel_v5",
-        ANSWERED_CALL_BANNER to "answered_call_banner_v2",
+        ONGOING_CALL to "ongoing_call_v6",
+        ANSWERED_CALL_BANNER to "answered_call_banner_v3",
         CALL_SERVICE to "call_service_channel",
         PROCESS_WARMUP to "process_warmup_channel",
         CRITICAL_CALL to "critical_call_channel",
@@ -164,9 +164,10 @@ internal object NotificationChannelIds {
 /**
  * Creates [channel]. The first time, it takes the user's settings from the channel it replaces; the old channel is then
  * removed (Android refuses while a running service still shows a notification in it: then it goes at a later start).
+ * With [keepLockScreen] false the new channel keeps its own lock-screen setting instead of the old one's.
  */
 @RequiresApi(Build.VERSION_CODES.O)
-internal fun NotificationManager.createReplacingChannel(channel: NotificationChannel) {
+internal fun NotificationManager.createReplacingChannel(channel: NotificationChannel, keepLockScreen: Boolean = true) {
     val oldId = NotificationChannelIds.REPLACES[channel.id]
     if (oldId != null && getNotificationChannel(channel.id) == null) {
         getNotificationChannel(oldId)?.let { old ->
@@ -175,7 +176,7 @@ internal fun NotificationManager.createReplacingChannel(channel: NotificationCha
             channel.enableVibration(old.shouldVibrate())
             old.vibrationPattern?.let { channel.vibrationPattern = it }
             channel.enableLights(old.shouldShowLights())
-            channel.lockscreenVisibility = old.lockscreenVisibility
+            if (keepLockScreen) channel.lockscreenVisibility = old.lockscreenVisibility
             channel.setShowBadge(old.canShowBadge())
         }
     }

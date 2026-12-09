@@ -1976,6 +1976,8 @@ class MyInCallService : InCallService() {
                     notificationManager?.deleteNotificationChannel("ongoing_call_channel")
                     notificationManager?.deleteNotificationChannel("ongoing_call_channel_v2")
                     notificationManager?.deleteNotificationChannel("answered_call_banner")
+                    notificationManager?.deleteNotificationChannel("ongoing_call_channel_v5")
+                    notificationManager?.deleteNotificationChannel("answered_call_banner_v2")
 
                     // Incoming calls need a fresh high-importance channel so Android can
                     // choose heads-up vs full-screen presentation natively.
@@ -2010,7 +2012,11 @@ class MyInCallService : InCallService() {
                         enableLights(false)
                         setSound(null, null)
                     }
-                    notificationManager?.createReplacingChannel(ongoingChannel)
+                    // The user 2026-12-09: the lock screen hid the call down to "Phone & Messages 00:11, 1 notification"
+                    // though the phone was set to show content. A channel's stored "hide content" wins over the
+                    // phone setting, and each new call channel took over the old one's; the call channels start
+                    // public instead (this one and the answered-call banner below).
+                    notificationManager?.createReplacingChannel(ongoingChannel, keepLockScreen = false)
 
                     // Incoming call while its full-screen call screen is visible: below HIGH, so Android never
                     // shows it as a heads-up banner; silent (the ringtone is played by this service, not the
@@ -2043,7 +2049,7 @@ class MyInCallService : InCallService() {
                         enableLights(false)
                         setSound(null, null)
                     }
-                    notificationManager?.createReplacingChannel(answeredBannerChannel)
+                    notificationManager?.createReplacingChannel(answeredBannerChannel, keepLockScreen = false)
                 }
             }
 

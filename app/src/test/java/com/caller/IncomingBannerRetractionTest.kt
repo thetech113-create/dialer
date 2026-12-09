@@ -323,6 +323,23 @@ class NotificationChannelsTest {
         }
         assertEquals("old channel ids still in the code", emptyList<String>(), used)
     }
+
+    // The user 2026-12-09: on the lock screen the call showed only "Phone & Messages 00:11, 1 notification".
+    @Test
+    fun theCallChannelsDoNotTakeOverAHiddenLockScreen() {
+        val constants = File(code, "Constants.kt").readText()
+        assertTrue(constants.contains("if (keepLockScreen) channel.lockscreenVisibility = old.lockscreenVisibility"))
+        val service = File(code, "MyInCallService.kt").readText()
+        assertTrue(service.contains("createReplacingChannel(ongoingChannel, keepLockScreen = false)"))
+        assertTrue(service.contains("createReplacingChannel(answeredBannerChannel, keepLockScreen = false)"))
+        // Both start public; the old ids before the ones in REPLACES are removed too.
+        val ongoing = service.substringAfter("val ongoingChannel = NotificationChannel(").substringBefore("createReplacingChannel(")
+        val banner = service.substringAfter("val answeredBannerChannel = NotificationChannel(").substringBefore("createReplacingChannel(")
+        assertTrue(ongoing.contains("lockscreenVisibility = Notification.VISIBILITY_PUBLIC"))
+        assertTrue(banner.contains("lockscreenVisibility = Notification.VISIBILITY_PUBLIC"))
+        assertTrue(service.contains("deleteNotificationChannel(\"ongoing_call_channel_v5\")"))
+        assertTrue(service.contains("deleteNotificationChannel(\"answered_call_banner_v2\")"))
+    }
 }
 
 // The user 2026-12-05: message notifications kept the Phone logo while calls and the PC link showed their own icons
