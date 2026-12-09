@@ -14,12 +14,16 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <!-- No "…" (the user 2026-12-09): a long name shrinks to fit the line instead, as in Recents. -->
         <TextView
             android:id="@+id/call_lock_name"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:singleLine="true"
+            android:autoSizeMaxTextSize="16sp"
+            android:autoSizeMinTextSize="9sp"
+            android:autoSizeStepGranularity="0.5sp"
+            android:autoSizeTextType="uniform"
+            android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
 
         <Chronometer

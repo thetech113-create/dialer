@@ -219,6 +219,9 @@ class CallAudioButtonsTest {
             .resolve("notification_call_lock_row.xml").readText()
         val views = Regex("""<(\w+)\s""").findAll(layout).map { it.groupValues[1] }.toSet()
         assertEquals(setOf("LinearLayout", "TextView", "Chronometer", "ImageButton"), views)
+        // No "..." on the name (the user 2026-12-09): it shrinks to fit instead.
+        assertFalse(layout.contains("ellipsize"))
+        assertTrue(layout.substringAfter("@+id/call_lock_name").substringBefore("/>").contains("autoSizeTextType=\"uniform\""))
     }
 
     @Test
