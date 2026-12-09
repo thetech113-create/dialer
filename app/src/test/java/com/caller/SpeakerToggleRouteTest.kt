@@ -192,7 +192,19 @@ class CallAudioButtonsTest {
         // androidx core 1.13.1 drops the second button of an ongoing CallStyle; it is added back only when missing.
         assertTrue(builder.contains("notification.actions.orEmpty().none { it.actionIntent == speakerPendingIntent }"))
         assertTrue(builder.contains("recoverBuilder(this, notification)"))
-        assertEquals(2, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
+        assertEquals(1, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
+    }
+
+    // The user 2026-12-09: the lock screen showed the call only as "Phone & Messages 00:11, 1 notification". It showed
+    // the call with its buttons while 8.10.28-8.10.29 had a public version; 8.10.30 removed it.
+    @Test
+    fun theLockScreenShowsTheSameCallNotification() {
+        val builder = service.substringAfter("private fun buildUnifiedOngoingCallNotification(")
+            .substringBefore("private fun buildImmediateCallNotification(")
+        val tail = builder.substringAfter("val shown = ")
+        // The copy is taken after Speaker is added back, so it has every button the shade has.
+        assertTrue(tail.indexOf(".addAction(") < tail.indexOf("shown.publicVersion = shown.clone()"))
+        assertTrue(tail.contains("return shown.applyLockedForegroundFlags()"))
     }
 
     @Test

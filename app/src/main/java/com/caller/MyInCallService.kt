@@ -4937,10 +4937,10 @@ class MyInCallService : InCallService() {
                 // an Answer button that an ongoing call never has, so Speaker was dropped. Android 12+ itself shows
                 // hang-up plus two buttons, so Speaker is put back on the platform's own builder.
                 val notification = builder.build()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                val shown = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     notification.actions.orEmpty().none { it.actionIntent == speakerPendingIntent }
                 ) {
-                    return android.app.Notification.Builder.recoverBuilder(this, notification)
+                    android.app.Notification.Builder.recoverBuilder(this, notification)
                         .addAction(
                             android.app.Notification.Action.Builder(
                                 android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_speaker_white),
@@ -4949,9 +4949,12 @@ class MyInCallService : InCallService() {
                             ).build()
                         )
                         .build()
-                        .applyLockedForegroundFlags()
-                }
-                return notification.applyLockedForegroundFlags()
+                } else notification
+                // The lock screen shows this public version (8.10.28-8.10.29 had one; 8.10.30 removed it and the OPPO
+                // lock screen has shown only "Phone & Messages 00:11, 1 notification" since). An exact copy, so the
+                // lock screen has the same name, timer, Mute, Speaker and Hang up as the shade.
+                shown.publicVersion = shown.clone()
+                return shown.applyLockedForegroundFlags()
             }
 
             private fun buildImmediateCallNotification(phoneNumber: String, contactName: String, isConf: Boolean, callState: String = "ACTIVE"): android.app.Notification {
