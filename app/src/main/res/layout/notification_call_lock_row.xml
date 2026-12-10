@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The ongoing call notification, the same in the notification shade and on the lock screen (the user
      2026-12-10, "both same type"): name, timer, Mute, Speaker and Hang up. Only views that a notification's
-     RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageButton). -->
+     RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageView, ImageButton). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -26,11 +26,30 @@
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
 
-        <Chronometer
-            android:id="@+id/call_lock_timer"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Chronometer
+                android:id="@+id/call_lock_timer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
+
+            <!-- The PC link during a call (its notification shares this one): shown only while the link runs. -->
+            <ImageView
+                android:id="@+id/call_pc_status"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/call_lock_button_bg"
+                android:backgroundTint="#5F6368"
+                android:padding="3dp"
+                android:src="@drawable/ic_stat_pc"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
     <ImageButton

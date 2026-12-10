@@ -63,6 +63,9 @@ class LinkService : Service(), LinkServer.Listener {
     }
 
     private var callState = CALL_IDLE
+
+    /** The notification id this service is in the foreground with: its own, or the call's while sharing it. */
+    private var foregroundId = 0
     private var callNumber = ""
     private var battery = -1
     private var charging = false
@@ -81,6 +84,8 @@ class LinkService : Service(), LinkServer.Listener {
             if (state == CALL_IDLE && callState != CALL_IDLE) thread { callAudio.stop() }
             callState = state
             sendCall()
+            // After the call service has put up or taken down its notification.
+            main.postDelayed({ followCallNotification() }, 1500L)
         }
     }
 
@@ -117,6 +122,7 @@ class LinkService : Service(), LinkServer.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         prefs = LinkPrefs(this)
         createChannels()
     }
@@ -142,6 +148,7 @@ class LinkService : Service(), LinkServer.Listener {
     }
 
     private fun enterForeground(): Boolean {
+        val (id, notification) = foregroundNotification()
         val plain = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         val canRecord = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
@@ -149,16 +156,18 @@ class LinkService : Service(), LinkServer.Listener {
         if (canRecord) {
             try {
                 ServiceCompat.startForeground(
-                    this, STATUS_NOTIFICATION_ID, statusNotification(),
+                    this, id, notification,
                     plain or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
                 )
+                foregroundId = id
                 return true
             } catch (e: RuntimeException) {
                 Log.w(P2P_FORENSIC_TAG, "pc_link foreground_microphone_refused error=${e.javaClass.simpleName}: ${e.message}")
             }
         }
         return try {
-            ServiceCompat.startForeground(this, STATUS_NOTIFICATION_ID, statusNotification(), plain)
+            ServiceCompat.startForeground(this, id, notification, plain)
+            foregroundId = id
             true
         } catch (e: RuntimeException) {
             LinkState.error = "Android did not allow the link to start: ${e.message}"
@@ -169,6 +178,7 @@ class LinkService : Service(), LinkServer.Listener {
 
     override fun onDestroy() {
         Log.w(P2P_FORENSIC_TAG, "pc_link stopped wasServing=${server != null}")
+        if (instance === this) instance = null
         callAudio.stop()
         if (receiversRegistered) {
             try {
@@ -512,14 +522,41 @@ class LinkService : Service(), LinkServer.Listener {
     private fun statusNotification() = NotificationCompat.Builder(this, CHANNEL_STATUS)
         .setSmallIcon(R.drawable.ic_stat_pc)
         .setContentTitle(getString(R.string.launcher_phone_label))
-        .setContentText(LinkState.connectedPc?.let { "Connected to $it" } ?: "Waiting for your PC")
+        .setContentText(LinkState.statusText())
         .setContentIntent(openAppIntent())
         .setOngoing(true)
         .addAction(0, "Stop", serviceIntent(ACTION_STOP, 1))
         .build()
 
     private fun refreshStatusNotification() {
-        if (server != null) notifications().notify(STATUS_NOTIFICATION_ID, statusNotification())
+        // While sharing the call's notification the call row shows the PC state instead.
+        if (server != null && foregroundId == STATUS_NOTIFICATION_ID) notifications().notify(STATUS_NOTIFICATION_ID, statusNotification())
+    }
+
+    // The user 2026-12-10: during a call the PC notification and the call notification are one entry, on the lock
+    // screen and unlocked. Two foreground services of one app may share a notification id (Android keeps it while
+    // either is in the foreground), so during a call this service is in the foreground with the call's notification,
+    // whose row shows the PC state; after the call it has its own again.
+    private fun foregroundNotification(): Pair<Int, android.app.Notification> {
+        val call = if (!phoneHasLiveCall(this)) null else runCatching {
+            notifications().activeNotifications.firstOrNull { it.id == Constants.NOTIFICATION_ID_ONGOING_CALL }?.notification
+        }.getOrNull()
+        return if (call != null) Constants.NOTIFICATION_ID_ONGOING_CALL to call else STATUS_NOTIFICATION_ID to statusNotification()
+    }
+
+    /** Moves onto the call's notification or back to the PC one, keeping this service's foreground types. */
+    private fun followCallNotification() {
+        if (server == null) return
+        val (id, notification) = foregroundNotification()
+        if (id == foregroundId) return
+        try {
+            val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) foregroundServiceType else 0
+            ServiceCompat.startForeground(this, id, notification, types)
+            foregroundId = id
+            Log.w(P2P_FORENSIC_TAG, "pc_link notification sharedWithCall=${id == Constants.NOTIFICATION_ID_ONGOING_CALL}")
+        } catch (e: RuntimeException) {
+            Log.w(P2P_FORENSIC_TAG, "pc_link notification_move_refused error=${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     private fun pairNotification(request: PcPairRequest) = NotificationCompat.Builder(this, CHANNEL_PAIR)
@@ -554,6 +591,14 @@ class LinkService : Service(), LinkServer.Listener {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, LinkService::class.java))
+        }
+
+        @Volatile
+        private var instance: LinkService? = null
+
+        /** The call notification came or went (MyInCallService): share it, or take the PC notification back. */
+        fun followCall() {
+            instance?.let { service -> service.main.post { service.followCallNotification() } }
         }
     }
 }

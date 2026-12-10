@@ -205,16 +205,40 @@ class CallAudioButtonsTest {
         assertEquals(1, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
         // Only methods a notification row may call: anything else and the phone cannot draw the notification.
         val calls = Regex("""(?<![.\w])(set\w+)\(""").findAll(row).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("setTextViewText", "setChronometer", "setImageViewResource", "setContentDescription", "setInt", "setOnClickPendingIntent"), calls)
+        assertEquals(setOf("setTextViewText", "setChronometer", "setImageViewResource", "setContentDescription", "setInt", "setOnClickPendingIntent", "setViewVisibility"), calls)
         assertTrue(Regex("""setInt\([^,]+, "(\w+)"""").findAll(row).all { it.groupValues[1] == "setColorFilter" })
 
         val layout = listOf("src/main/res/layout", "app/src/main/res/layout").map(::File).first { it.exists() }
             .resolve("notification_call_lock_row.xml").readText()
         val views = Regex("""<(\w+)\s""").findAll(layout).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("LinearLayout", "TextView", "Chronometer", "ImageButton"), views)
+        assertEquals(setOf("LinearLayout", "TextView", "Chronometer", "ImageView", "ImageButton"), views)
         // No "..." on the name (the user 2026-12-09): it shrinks to fit instead.
         assertFalse(layout.contains("ellipsize"))
         assertTrue(layout.substringAfter("@+id/call_lock_name").substringBefore("/>").contains("autoSizeTextType=\"uniform\""))
+    }
+
+    // The user 2026-12-10: the call and the PC notification ("Waiting for your PC") were two entries during a call.
+    // The PC link service shares the call's notification id during the call (one entry) and takes its own back after.
+    @Test
+    fun thePcNotificationSharesTheCallsDuringACall() {
+        val link = File(folder, "LinkService.kt").readText().replace("\r\n", "\n")
+        val choose = link.substringAfter("private fun foregroundNotification()").substringBefore("/** Moves onto")
+        assertTrue(choose.contains("phoneHasLiveCall(this)"))
+        assertTrue(choose.contains("it.id == Constants.NOTIFICATION_ID_ONGOING_CALL"))
+        val enter = link.substringAfter("private fun enterForeground()").substringBefore("override fun onDestroy()")
+        assertTrue(enter.contains("val (id, notification) = foregroundNotification()"))
+        assertFalse(enter.contains("STATUS_NOTIFICATION_ID"))
+        // While sharing, the PC status must not post its own entry again.
+        assertTrue(link.contains("if (server != null && foregroundId == STATUS_NOTIFICATION_ID) notifications().notify(STATUS_NOTIFICATION_ID"))
+        // The move keeps the service's foreground types (the microphone for call audio to the PC).
+        assertTrue(link.substringAfter("private fun followCallNotification()").substringBefore("companion object")
+            .contains("ServiceCompat.startForeground(this, id, notification, types)"))
+        val foreground = service.substringAfter("private fun startCallForeground(").substringBefore("private fun startImmediateCallForeground(")
+        assertTrue(foreground.contains("LinkService.followCall()"))
+        assertTrue(service.substringAfter("override fun onDestroy() {").substringBefore("android.util.Log.e(").contains("LinkService.followCall()"))
+        // The call row shows the PC link, and a PC change rebuilds it.
+        assertTrue(service.substringAfter("private fun buildNotificationStateKey(").substringBefore(".joinToString(").contains("LinkState.connectedPc"))
+        assertTrue(service.contains("setViewVisibility(R.id.call_pc_status, android.view.View.VISIBLE)"))
     }
 
     @Test

@@ -2057,14 +2057,14 @@ class MyInCallService : InCallService() {
             private fun startCallForeground(notification: android.app.Notification) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     startForeground(Constants.NOTIFICATION_ID_ONGOING_CALL, notification)
-                    return
-                }
-                try {
+                } else try {
                     startForeground(Constants.NOTIFICATION_ID_ONGOING_CALL, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
                 } catch (e: Exception) {
                     Log.w("MyInCallService", "Typed startForeground failed, falling back to untyped startForeground: ${e.message}")
                     startForeground(Constants.NOTIFICATION_ID_ONGOING_CALL, notification)
                 }
+                // The PC notification joins this one during a call: one entry (the user 2026-12-10).
+                LinkService.followCall()
             }
 
             private fun startImmediateCallForeground(phoneNumber: String, contactName: String, isConf: Boolean, callState: String = "ACTIVE") {
@@ -2517,6 +2517,8 @@ class MyInCallService : InCallService() {
 
             override fun onDestroy() {
                 logCall("InCallService.onDestroy called. Service is dying.")
+                // The PC notification shared the call's during the call; it takes its own back.
+                LinkService.followCall()
                 android.util.Log.e("OEM_FALLBACK_TRACE", "=====================================================================")
         android.util.Log.e("OEM_FALLBACK_TRACE", "ULTRA SUPREME FORENSIC INFLOP PROFESSION LOGGING")
                 android.util.Log.e("OEM_FALLBACK_TRACE", "MyInCallService: onDestroy TRIGGERED!")
@@ -3117,7 +3119,10 @@ class MyInCallService : InCallService() {
                     state.isConference.toString(),
                     // Mute and speaker too: otherwise the buttons kept saying "Mute" after the call was muted.
                     state.isMuted.toString(),
-                    state.isSpeakerOn.toString()
+                    state.isSpeakerOn.toString(),
+                    // The PC icon in the call row follows the PC link.
+                    LinkState.running.toString(),
+                    LinkState.connectedPc.orEmpty()
                 ).joinToString("|")
             }
 
@@ -4930,6 +4935,13 @@ class MyInCallService : InCallService() {
                     setOnClickPendingIntent(R.id.call_lock_mute, mutePendingIntent)
                     setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)
                     setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())
+                    // The PC notification shares this one during a call (LinkService): the PC icon after the timer
+                    // shows the PC link, green while a PC is connected.
+                    if (LinkState.running) {
+                        setViewVisibility(R.id.call_pc_status, android.view.View.VISIBLE)
+                        setContentDescription(R.id.call_pc_status, LinkState.statusText())
+                        if (LinkState.connectedPc != null) setInt(R.id.call_pc_status, "setColorFilter", timerGreen)
+                    }
                 }
                 val lockScreenVersion = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)

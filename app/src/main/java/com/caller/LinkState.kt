@@ -30,6 +30,9 @@ object LinkState {
 
     fun send(msg: JSONObject): Boolean = server?.send(msg) ?: false
 
+    /** The PC link line of the PC notification and of the call row's PC icon. */
+    fun statusText(): String = connectedPc?.let { "Connected to $it" } ?: "Waiting for your PC"
+
     /** For live audio: dropped rather than queued when the link is behind. */
     fun sendDroppable(msg: JSONObject): Boolean = server?.send(msg, droppable = true) ?: false
 }
