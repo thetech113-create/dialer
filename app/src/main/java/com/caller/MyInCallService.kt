@@ -4873,12 +4873,6 @@ class MyInCallService : InCallService() {
                     contactName == "Unknown" -> phoneNumber
                     else -> contactName
                 }
-                val person = buildCallStylePerson(displayName)
-                val style = NotificationCompat.CallStyle.forOngoingCall(
-                    person,
-                    buildDisconnectPendingIntent()
-                )
-
                 val channelId = if (popAsBanner) answeredBannerChannelId else ongoingCallChannelId
                 val builder = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
@@ -4888,7 +4882,6 @@ class MyInCallService : InCallService() {
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setContentIntent(pendingIntent)
-                    .setStyle(style)
                     .setOngoing(true)
                     .setSilent(!popAsBanner)
                     .setOnlyAlertOnce(!popAsBanner)
@@ -4918,45 +4911,15 @@ class MyInCallService : InCallService() {
                 val muteLabel = if (syncState?.isMuted == true) "Unmute" else "Mute"
                 val speakerLabel = if (syncState?.isSpeakerOn == true) "Earpiece" else "Speaker"
 
-                val muteAction = NotificationCompat.Action.Builder(
-                    if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white,
-                    muteLabel,
-                    mutePendingIntent
-                ).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MUTE).build()
-
-                val speakerAction = NotificationCompat.Action.Builder(
-                    R.drawable.ic_speaker_white,
-                    speakerLabel,
-                    speakerPendingIntent
-                ).build()
-
-                builder.addAction(muteAction)
-                builder.addAction(speakerAction)
-
-                // androidx core 1.13.1 CallStyle keeps one of these two buttons on an ongoing call: it holds a slot for
-                // an Answer button that an ongoing call never has, so Speaker was dropped. Android 12+ itself shows
-                // hang-up plus two buttons, so Speaker is put back on the platform's own builder.
+                // The user 2026-12-10 ("both same type"): the notification shade and the lock screen show the same row
+                // (res/layout/notification_call_lock_row.xml): name, timer, Mute, Speaker and Hang up. Android shows no
+                // row of the app's own on a CallStyle notification, so this one has no CallStyle. The lock screen shows
+                // the public version while the phone hides notification content there (8.10.30 had removed it, which
+                // took the buttons off the lock screen), so it carries the same row.
                 val notification = builder.build()
-                val shown = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    notification.actions.orEmpty().none { it.actionIntent == speakerPendingIntent }
-                ) {
-                    android.app.Notification.Builder.recoverBuilder(this, notification)
-                        .addAction(
-                            android.app.Notification.Action.Builder(
-                                android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_speaker_white),
-                                speakerLabel,
-                                speakerPendingIntent
-                            ).build()
-                        )
-                        .build()
-                } else notification
-                // The lock screen shows this public version while the phone hides notification content there
-                // (8.10.30 removed it: "Phone & Messages 00:11, 1 notification"). Android shows it only as its one-line
-                // view, and a call's one-line view has no buttons (8.10.196 on the OPPO: name and timer only), so the
-                // lock screen gets its own row with the name, timer, Mute, Speaker and Hang up.
-                val lockRow = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
+                val row = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
                     setTextViewText(R.id.call_lock_name, displayName)
-                    setChronometer(R.id.call_lock_timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - shown.`when`), null, true)
+                    setChronometer(R.id.call_lock_timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - notification.`when`), null, true)
                     setImageViewResource(R.id.call_lock_mute, if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white)
                     setContentDescription(R.id.call_lock_mute, muteLabel)
                     setContentDescription(R.id.call_lock_speaker, speakerLabel)
@@ -4968,13 +4931,17 @@ class MyInCallService : InCallService() {
                     setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)
                     setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())
                 }
-                shown.publicVersion = NotificationCompat.Builder(this, channelId)
+                val lockScreenVersion = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setContentIntent(pendingIntent)
-                    .setCustomContentView(lockRow)
+                    .setCustomContentView(row)
                     .build()
-                return shown.applyLockedForegroundFlags()
+                return android.app.Notification.Builder.recoverBuilder(this, notification)
+                    .setCustomContentView(row)
+                    .setPublicVersion(lockScreenVersion)
+                    .build()
+                    .applyLockedForegroundFlags()
             }
 
             private fun buildImmediateCallNotification(phoneNumber: String, contactName: String, isConf: Boolean, callState: String = "ACTIVE"): android.app.Notification {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The call on the lock screen while the phone hides notification content there: Android then shows only the
-     one-line view, so this row carries the name, timer, Mute, Speaker and Hang up itself. Only views that a
-     notification's RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageButton). -->
+<!-- The ongoing call notification, the same in the notification shade and on the lock screen (the user
+     2026-12-10, "both same type"): name, timer, Mute, Speaker and Hang up. Only views that a notification's
+     RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageButton). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

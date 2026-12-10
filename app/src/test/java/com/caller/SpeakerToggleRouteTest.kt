@@ -184,34 +184,27 @@ class CallAudioButtonsTest {
         assertTrue(key.contains("state.isSpeakerOn"))
     }
 
-    @Test
-    fun theNotificationShowsAMutedMicAndKeepsItsSpeakerButton() {
-        val builder = service.substringAfter("private fun buildUnifiedOngoingCallNotification(")
-            .substringBefore("private fun buildImmediateCallNotification(")
-        assertTrue(builder.contains("if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white"))
-        // androidx core 1.13.1 drops the second button of an ongoing CallStyle; it is added back only when missing.
-        assertTrue(builder.contains("notification.actions.orEmpty().none { it.actionIntent == speakerPendingIntent }"))
-        assertTrue(builder.contains("recoverBuilder(this, notification)"))
-        assertEquals(1, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
-    }
-
     // The user 2026-12-09: the lock screen showed the call only as "Phone & Messages 00:11, 1 notification", then (a
-    // copy as public version, 8.10.196) name and timer without buttons: a hidden-content lock screen shows only the
-    // one-line view. The lock screen gets its own row with the buttons.
+    // copy as public version, 8.10.196) name and timer without buttons; 8.10.197 gave it its own row with the buttons.
+    // The user 2026-12-10: the shade and the lock screen should look the same, so both show that row.
     @Test
-    fun theLockScreenGetsItsOwnRowWithTheButtons() {
+    fun theShadeAndTheLockScreenShowTheSameRow() {
         val builder = service.substringAfter("private fun buildUnifiedOngoingCallNotification(")
             .substringBefore("private fun buildImmediateCallNotification(")
-        val row = builder.substringAfter("val lockRow = ").substringBefore("return shown.applyLockedForegroundFlags()")
+        // Android shows no row of the app's own on a CallStyle notification.
+        assertFalse(builder.contains("NotificationCompat.CallStyle"))
+        val row = builder.substringAfter("val row = ").substringBefore("val lockScreenVersion = ")
         assertTrue(row.contains("R.layout.notification_call_lock_row"))
+        assertTrue(row.contains("if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white"))
         assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_mute, mutePendingIntent)"))
         assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)"))
         assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())"))
-        assertTrue(row.contains("shown.publicVersion = NotificationCompat.Builder("))
-        assertTrue(row.contains(".setCustomContentView(lockRow)"))
+        val tail = builder.substringAfter("val lockScreenVersion = ")
+        assertEquals(2, Regex.escape(".setCustomContentView(row)").toRegex().findAll(tail).count())
+        assertTrue(tail.contains(".setPublicVersion(lockScreenVersion)"))
+        assertEquals(1, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
         // Only methods a notification row may call: anything else and the phone cannot draw the notification.
-        val calls = Regex("""(?<![.\w])(set\w+)\(""").findAll(row.substringBefore("shown.publicVersion"))
-            .map { it.groupValues[1] }.toSet()
+        val calls = Regex("""(?<![.\w])(set\w+)\(""").findAll(row).map { it.groupValues[1] }.toSet()
         assertEquals(setOf("setTextViewText", "setChronometer", "setImageViewResource", "setContentDescription", "setInt", "setOnClickPendingIntent"), calls)
         assertTrue(Regex("""setInt\([^,]+, "(\w+)"""").findAll(row).all { it.groupValues[1] == "setColorFilter" })
 
