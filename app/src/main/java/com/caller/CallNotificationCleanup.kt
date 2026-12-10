@@ -46,7 +46,9 @@ fun clearLeftoverCallNotifications(context: Context, reason: String) {
     val nm = context.getSystemService(NotificationManager::class.java) ?: return
     val leftover = runCatching {
         nm.activeNotifications.filter {
-            it.id == Constants.NOTIFICATION_ID_INCOMING_CALL || it.id == Constants.NOTIFICATION_ID_ONGOING_CALL
+            it.id == Constants.NOTIFICATION_ID_INCOMING_CALL || it.id == Constants.NOTIFICATION_ID_ONGOING_CALL ||
+                // The call + PC group's summary, which a killed app also leaves behind.
+                it.id == LinkService.CALL_GROUP_SUMMARY_ID
         }
     }.getOrDefault(emptyList())
     if (leftover.isEmpty()) return

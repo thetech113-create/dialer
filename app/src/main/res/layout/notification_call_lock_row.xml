@@ -26,8 +26,8 @@
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
 
-        <!-- The timer, and while the PC link runs its line after it ("00:10 · Waiting for your PC"): shrinks to
-             fit, never "…". -->
+        <!-- The timer; on the lock screen during a call also the PC line ("00:10 · Waiting for your PC"): shrinks
+             to fit, never "…". -->
         <Chronometer
             android:id="@+id/call_lock_timer"
             android:layout_width="match_parent"

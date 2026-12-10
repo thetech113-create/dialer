@@ -193,7 +193,7 @@ class CallAudioButtonsTest {
             .substringBefore("private fun buildImmediateCallNotification(")
         // Android shows no row of the app's own on a CallStyle notification.
         assertFalse(builder.contains("NotificationCompat.CallStyle"))
-        val row = builder.substringAfter("val row = ").substringBefore("val lockScreenVersion = ")
+        val row = builder.substringAfter("fun callRow(").substringBefore("val row = callRow(null)")
         assertTrue(row.contains("R.layout.notification_call_lock_row"))
         assertTrue(row.contains("if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white"))
         assertTrue(row.contains("setOnClickPendingIntent(R.id.call_lock_mute, mutePendingIntent)"))
@@ -217,33 +217,42 @@ class CallAudioButtonsTest {
         assertTrue(layout.substringAfter("@+id/call_lock_name").substringBefore("/>").contains("autoSizeTextType=\"uniform\""))
     }
 
-    // The user 2026-12-10: the call and the PC notification ("Waiting for your PC") were two entries during a call.
-    // The PC link service shares the call's notification id during the call (one entry) and takes its own back after.
+    // The user 2026-12-10: during a call the call and the PC notification ("Waiting for your PC") showed as two
+    // separate entries; both must stay, as one (the user chose an Android group). They share CALL_GROUP and a summary;
+    // a locked phone that hides content shows a group as its summary's copy only, so that copy keeps the call row
+    // (Mute, Speaker, Hang up) with the PC line after the timer.
     @Test
-    fun thePcNotificationSharesTheCallsDuringACall() {
+    fun theCallAndThePcNotificationAreOneGroupDuringACall() {
         val link = File(folder, "LinkService.kt").readText().replace("\r\n", "\n")
-        val choose = link.substringAfter("private fun foregroundNotification()").substringBefore("/** Moves onto")
-        assertTrue(choose.contains("phoneHasLiveCall(this)"))
-        assertTrue(choose.contains("it.id == Constants.NOTIFICATION_ID_ONGOING_CALL"))
-        val enter = link.substringAfter("private fun enterForeground()").substringBefore("override fun onDestroy()")
-        assertTrue(enter.contains("val (id, notification) = foregroundNotification()"))
-        assertFalse(enter.contains("STATUS_NOTIFICATION_ID"))
-        // While sharing, the PC status must not post its own entry again.
-        assertTrue(link.contains("if (server != null && foregroundId == STATUS_NOTIFICATION_ID) notifications().notify(STATUS_NOTIFICATION_ID"))
-        // The move keeps the service's foreground types (the microphone for call audio to the PC).
-        assertTrue(link.substringAfter("private fun followCallNotification()").substringBefore("companion object")
-            .contains("ServiceCompat.startForeground(this, id, notification, types)"))
+        val builder = service.substringAfter("private fun buildUnifiedOngoingCallNotification(")
+            .substringBefore("private fun buildImmediateCallNotification(")
+        assertTrue(builder.contains("if (withPc) builder.setGroup(LinkService.CALL_GROUP)"))
+        val summary = builder.substringAfter("callGroupSummary = ").substringBefore("val lockScreenVersion = ")
+        assertTrue(summary.startsWith("if (!withPc) null else NotificationCompat.Builder(this, ongoingCallChannelId)"))
+        assertTrue(summary.contains(".setGroup(LinkService.CALL_GROUP)"))
+        assertTrue(summary.contains(".setGroupSummary(true)"))
+        // Never a second sound or banner for the summary.
+        assertTrue(summary.contains(".setSilent(true)"))
+        // Its lock-screen copy is the same call row (with its buttons) plus the PC line; "%" in a PC name is escaped.
+        assertTrue(summary.contains(""".setCustomContentView(callRow("%s · " + LinkState.statusText().replace("%", "%%")))"""))
+        // Every call notification post tells the PC link to join (summary) or leave (null; the incoming call has none).
         val foreground = service.substringAfter("private fun startCallForeground(").substringBefore("private fun startImmediateCallForeground(")
-        assertTrue(foreground.contains("LinkService.followCall()"))
-        assertTrue(service.substringAfter("override fun onDestroy() {").substringBefore("android.util.Log.e(").contains("LinkService.followCall()"))
-        // The call row keeps the PC line after the timer (a "%" in a PC name must not break the timer's format), and a
-        // PC change rebuilds it.
-        assertTrue(service.substringAfter("private fun buildNotificationStateKey(").substringBefore(".joinToString(").contains("LinkState.connectedPc"))
-        assertTrue(service.contains("""val timerFormat = if (LinkState.running) "%s · " + LinkState.statusText().replace("%", "%%") else null"""))
-        assertTrue(service.contains("notification.`when`), timerFormat, true)"))
-        // With no call the PC notification shows its line on the lock screen too.
+        assertTrue(foreground.contains("LinkService.followCall(callGroupSummary?.takeIf { notification.group == LinkService.CALL_GROUP })"))
+        assertTrue(service.substringAfter("override fun onDestroy() {").substringBefore("android.util.Log.e(").contains("LinkService.followCall(null)"))
+        // A PC link change rebuilds the call notification (group, PC line).
+        val key = service.substringAfter("private fun buildNotificationStateKey(").substringBefore(".joinToString(")
+        assertTrue(key.contains("LinkState.running") && key.contains("LinkState.connectedPc"))
+        // The PC side: in the group only while the summary is up; the summary goes when the call ends or the link stops.
         assertTrue(link.substringAfter("private fun statusNotification()").substringBefore("private fun refreshStatusNotification()")
-            .contains("return builder.setPublicVersion(builder.build()).build()"))
+            .contains("if (callGroupSummary != null) builder.setGroup(CALL_GROUP)"))
+        val follow = link.substringAfter("private fun followCallGroup(").substringBefore("companion object")
+        assertTrue(follow.contains("callGroupSummary?.let { nm.notify(CALL_GROUP_SUMMARY_ID, it) }"))
+        assertTrue(follow.contains("if (callGroupSummary == null) nm.cancel(CALL_GROUP_SUMMARY_ID)"))
+        assertTrue(link.contains("if (state == CALL_IDLE) followCallGroup(null)"))
+        assertTrue(link.substringAfter("override fun onDestroy() {").substringBefore("super.onDestroy()").contains("notifications().cancel(CALL_GROUP_SUMMARY_ID)"))
+        // A summary left by a killed app goes with the other leftover call notifications.
+        val cleanup = File(folder, "CallNotificationCleanup.kt").readText()
+        assertTrue(cleanup.substringAfter("fun clearLeftoverCallNotifications(").contains("it.id == LinkService.CALL_GROUP_SUMMARY_ID"))
     }
 
     @Test
