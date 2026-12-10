@@ -375,9 +375,12 @@ class NotificationChannelsTest {
         assertTrue(pair.indexOf("val lockScreenCopy = builder.build()") in 0 until pair.indexOf(".addAction(0, \"Accept\""))
         assertTrue(pair.contains(".setPublicVersion(lockScreenCopy)"))
         assertTrue(read("CallStateResumeService.kt").contains(".buildWithLockScreenCopy()"))
-        // Messages show only that a message came (an SMS may hold a code).
-        listOf("SmsDeliverReceiver.kt", "MmsDeliverReceiver.kt").forEach {
-            assertTrue(it, read(it).contains(".setContentTitle(\"New message\")"))
+        // Messages show who sent them (the user 2026-12-10), never the text (an SMS may hold a code).
+        mapOf("SmsDeliverReceiver.kt" to "finalTitle", "MmsDeliverReceiver.kt" to "contactName").forEach { (file, sender) ->
+            val copy = read(file).substringAfter(".setPublicVersion(").substringBefore(".build()")
+            assertTrue(file, copy.contains(".setContentTitle($sender)"))
+            assertTrue(file, copy.contains(".setContentText(\"New message\")"))
+            assertFalse(file, copy.contains("messageBody") || copy.contains("messageText") || copy.contains("NotificationText"))
         }
     }
 }

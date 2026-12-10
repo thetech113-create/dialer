@@ -111,12 +111,13 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
-                // On the lock screen, like an SMS: only that a message came (it showed "1 notification" before).
+                // On the lock screen, like an SMS: who sent it, not the message (it showed "1 notification" before).
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(
                     NotificationCompat.Builder(context, MMS_NOTIFICATION_CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_stat_message)
-                        .setContentTitle("New message")
+                        .setContentTitle(contactName)
+                        .setContentText("New message")
                         .build()
                 )
             // A plain notification with the Messages bubble: a conversation one made ColorOS draw the Phone logo

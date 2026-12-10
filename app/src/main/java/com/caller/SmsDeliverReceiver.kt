@@ -200,12 +200,13 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
-                // On the lock screen show only that a message came, not its text (it may hold an OTP).
+                // On the lock screen show who sent it (the user 2026-12-10), not its text (it may hold an OTP).
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(
                     NotificationCompat.Builder(context, SMS_NOTIFICATION_CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_stat_message)
-                        .setContentTitle("New message")
+                        .setContentTitle(finalTitle)
+                        .setContentText("New message")
                         .build()
                 )
 
