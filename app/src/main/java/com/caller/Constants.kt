@@ -25,7 +25,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import android.util.Log
-import androidx.annotation.RequiresApi
 
 const val CALL_UI_ACTION_WAKE = "WAKE_UI"
 const val CALL_UI_EXTRA_STATE_HINT = "CALL_UI_EXTRA_STATE_HINT"
@@ -127,62 +126,98 @@ object Constants {
     const val MAX_NOTIFICATION_FAILURES = 3
 }
 
-// The user 2026-12-05: after 8.10.178 gave every notification the app's own icon, the phone still showed the old icon for
-// notifications in the existing channels, and asked for every notification channel to be changed. Every channel has a
-// new id here; the first time a new channel is made, it takes what the user had set on the old one (on or off, sound,
-// vibration, lights, lock screen, badge) and the old one is removed.
-
+// The user 2026-12-10: every notification of the app is in ONE channel, so the phone never splits them into separate
+// parts of the notification shade (the PC notification sat apart, under "Silent", from the call). It replaces the 11
+// channels of 2026-12-05 (and the ones those replaced), which are removed.
 internal object NotificationChannelIds {
-    const val INCOMING_CALL = "incoming_call_v5"
-    const val INCOMING_CALL_QUIET = "incoming_call_quiet_v2"
-    const val ONGOING_CALL = "ongoing_call_v7"
-    const val ANSWERED_CALL_BANNER = "answered_call_banner_v4"
-    const val CALL_SERVICE = "call_service_v2"
-    const val PROCESS_WARMUP = "process_warmup_v2"
-    const val CRITICAL_CALL = "critical_call_v2"
-    const val SMS = "sms_messages_v2"
-    const val MMS = "mms_messages_v2"
-    const val PC_LINK_STATUS = "pc_link_status_v2"
-    const val PC_LINK_PAIR = "pc_link_pair_v2"
+    const val APP = "phone_and_messages_v1"
 
-    /** Each new channel and the one it replaces. */
-    val REPLACES: Map<String, String> = mapOf(
-        INCOMING_CALL to "call_channel_v4",
-        INCOMING_CALL_QUIET to "incoming_call_quiet_v1",
-        ONGOING_CALL to "ongoing_call_v6",
-        ANSWERED_CALL_BANNER to "answered_call_banner_v3",
-        CALL_SERVICE to "call_service_channel",
-        PROCESS_WARMUP to "process_warmup_channel",
-        CRITICAL_CALL to "critical_call_channel",
-        SMS to "sms_notifications",
-        MMS to "mms_notifications",
-        PC_LINK_STATUS to "pc_link_status",
-        PC_LINK_PAIR to "pc_link_pair",
+    /** Every channel the app had before [APP]; removed when [APP] is made. */
+    val OLD: List<String> = listOf(
+        "incoming_call_v5", "incoming_call_quiet_v2", "ongoing_call_v7", "answered_call_banner_v4", "call_service_v2",
+        "process_warmup_v2", "critical_call_v2", "sms_messages_v2", "mms_messages_v2", "pc_link_status_v2",
+        "pc_link_pair_v2",
+        "call_channel_v4", "incoming_call_quiet_v1", "ongoing_call_v6", "answered_call_banner_v3", "call_service_channel",
+        "process_warmup_channel", "critical_call_channel", "sms_notifications", "mms_notifications", "pc_link_status",
+        "pc_link_pair",
     )
 }
 
 /**
- * Creates [channel]. The first time, it takes the user's settings from the channel it replaces; the old channel is then
- * removed (Android refuses while a running service still shows a notification in it: then it goes at a later start).
- * With [keepLockScreen] false the new channel keeps its own lock-screen setting instead of the old one's.
+ * Makes the app's one notification channel ([NotificationChannelIds.APP]) and removes the old ones (Android refuses
+ * while a running service still shows a notification in one: that one goes at a later start). High importance, for the
+ * incoming call and message banners; no sound or vibration of its own, because a call rings with the app's ringtone.
+ * A notification that must not pop up is posted silent (setSilent), and one that had a sound plays it through
+ * [playNotificationAlert].
  */
-@RequiresApi(Build.VERSION_CODES.O)
-internal fun NotificationManager.createReplacingChannel(channel: NotificationChannel, keepLockScreen: Boolean = true) {
-    val oldId = NotificationChannelIds.REPLACES[channel.id]
-    if (oldId != null && getNotificationChannel(channel.id) == null) {
-        getNotificationChannel(oldId)?.let { old ->
-            channel.importance = old.importance
-            channel.setSound(old.sound, old.audioAttributes)
-            channel.enableVibration(old.shouldVibrate())
-            old.vibrationPattern?.let { channel.vibrationPattern = it }
-            channel.enableLights(old.shouldShowLights())
-            if (keepLockScreen) channel.lockscreenVisibility = old.lockscreenVisibility
-            channel.setShowBadge(old.canShowBadge())
+internal fun NotificationManager.createAppChannel() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    createNotificationChannel(
+        NotificationChannel(NotificationChannelIds.APP, "Phone & Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Calls, messages and the PC link"
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
-    }
-    createNotificationChannel(channel)
-    if (oldId != null) {
-        runCatching { deleteNotificationChannel(oldId) }
-            .onFailure { Log.w("NotificationChannels", "old channel $oldId kept for now: ${it.message}") }
+    )
+    val existing = notificationChannels.map { it.id }.toSet()
+    NotificationChannelIds.OLD.filter { it in existing }.forEach { old ->
+        runCatching { deleteNotificationChannel(old) }
+            .onFailure { Log.w("NotificationChannels", "old channel $old kept for now: ${it.message}") }
     }
 }
+
+/** Keeps the alert sound playing after the caller returns; alerts come from several threads, so it is locked. */
+private var notificationAlertSound: android.media.Ringtone? = null
+private val notificationAlertLock = Any()
+
+/**
+ * The sound (and vibration) a message, missed call or PC pairing request had from its own channel, which the one
+ * channel no longer has: the phone's notification sound, like Android plays it. Nothing in silent mode, with
+ * notifications off or under Do Not Disturb, or when the user turned the channel down to silent; only vibration in
+ * vibrate mode; no sound into a call. A sound or vibration the user gave the channel is Android's to play, not this.
+ */
+internal fun playNotificationAlert(context: android.content.Context, vibrate: Boolean) {
+    val nm = context.getSystemService(NotificationManager::class.java) ?: return
+    if (!nm.areNotificationsEnabled() || nm.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL) return
+    val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) nm.getNotificationChannel(NotificationChannelIds.APP) else null
+    if (channel != null && channel.importance < NotificationManager.IMPORTANCE_DEFAULT) return
+    val androidSounds = channel?.sound != null
+    val androidVibrates = channel?.shouldVibrate() == true
+    val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return
+    if (audio.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) return
+    val inCall = audio.mode == android.media.AudioManager.MODE_IN_CALL || audio.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+    val attributes = android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+    if (audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL && !inCall && !androidSounds) {
+        synchronized(notificationAlertLock) {
+            runCatching {
+                notificationAlertSound?.stop()
+                notificationAlertSound = android.media.RingtoneManager.getRingtone(context, android.provider.Settings.System.DEFAULT_NOTIFICATION_URI)
+                    ?.apply { audioAttributes = attributes; play() }
+            }.onFailure { Log.w("NotificationChannels", "alert sound failed: ${it.message}") }
+        }
+    }
+    // In vibrate mode Android turns a channel sound into vibration itself.
+    if (!androidVibrates && (vibrate || (audio.ringerMode == android.media.AudioManager.RINGER_MODE_VIBRATE && !androidSounds))) {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            } else {
+                context.getSystemService(android.os.Vibrator::class.java)
+            }
+            // Android's own notification vibration pattern.
+            vibrator?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 250, 250, 250), -1), attributes)
+        }.onFailure { Log.w("NotificationChannels", "alert vibration failed: ${it.message}") }
+    }
+}
+
+/**
+ * Builds the notification with itself as its lock-screen copy. A locked phone that hides notification content shows
+ * only that copy (the user 2026-12-10: the other notifications showed only "Phone & Messages, 1 notification").
+ */
+internal fun androidx.core.app.NotificationCompat.Builder.buildWithLockScreenCopy(): android.app.Notification =
+    setPublicVersion(build()).build()

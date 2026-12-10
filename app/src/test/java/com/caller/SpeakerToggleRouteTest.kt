@@ -228,7 +228,7 @@ class CallAudioButtonsTest {
             .substringBefore("private fun buildImmediateCallNotification(")
         assertTrue(builder.contains("if (withPc) builder.setGroup(LinkService.CALL_GROUP)"))
         val summary = builder.substringAfter("callGroupSummary = ").substringBefore("val lockScreenVersion = ")
-        assertTrue(summary.startsWith("if (!withPc) null else NotificationCompat.Builder(this, ongoingCallChannelId)"))
+        assertTrue(summary.startsWith("if (!withPc) null else NotificationCompat.Builder(this, notificationChannelId)"))
         assertTrue(summary.contains(".setGroup(LinkService.CALL_GROUP)"))
         assertTrue(summary.contains(".setGroupSummary(true)"))
         // Never a second sound or banner for the summary.

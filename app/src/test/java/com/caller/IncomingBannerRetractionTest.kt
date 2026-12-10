@@ -279,66 +279,106 @@ class NotificationIconsTest {
     }
 }
 
-// The user 2026-12-05: change every notification channel (the phone kept old icons for the old channels). Every channel
-// has a new id that replaces exactly one old one, and every channel is made through createReplacingChannel.
+// The user 2026-12-10: every notification of the app in ONE channel, so the shade never splits them (the PC notification
+// sat apart under "Silent"). The channel is high and silent; what was quiet is posted silent, what had a sound plays it.
 class NotificationChannelsTest {
     private val code = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
     private val sources = code.walk().filter { it.extension == "kt" }.toList()
+    private fun read(name: String) = File(code, name).readText().replace("\r\n", "\n")
 
     @Test
-    fun everyNewChannelReplacesADifferentOldOne() {
-        val replaces = NotificationChannelIds.REPLACES
-        assertEquals("all 11 channels", 11, replaces.size)
-        assertEquals("old ids are distinct", replaces.size, replaces.values.toSet().size)
-        assertTrue("no new id is an old id", replaces.keys.none { it in replaces.values })
+    fun theAppHasOneChannelAndRemovesTheOldOnes() {
+        val old = NotificationChannelIds.OLD
+        assertEquals("the 11 channels and the 11 before them", 22, old.size)
+        assertEquals("old ids are distinct", old.size, old.toSet().size)
+        assertFalse(NotificationChannelIds.APP in old)
+        val make = read("Constants.kt").substringAfter("internal fun NotificationManager.createAppChannel()")
+            .substringBefore("private var notificationAlertSound")
+        assertTrue(make.contains("NotificationChannel(NotificationChannelIds.APP, \"Phone & Messages\", NotificationManager.IMPORTANCE_HIGH)"))
+        assertTrue(make.contains("setSound(null, null)"))
+        assertTrue(make.contains("enableVibration(false)"))
+        assertTrue(make.contains("NotificationChannelIds.OLD.filter { it in existing }.forEach"))
     }
 
-    // The helper and the list of old ids live in Constants.kt; only those two parts are left out of the checks.
-    private val helperCall = "    createNotificationChannel(channel)"
-
-    private fun withoutOldIdList(file: File): String {
-        val text = file.readText()
-        if (file.name != "Constants.kt") return text
-        val start = text.indexOf("val REPLACES")
-        return if (start < 0) text else text.removeRange(start, text.indexOf(")", start) + 1)
-    }
-
+    // Only createAppChannel makes a channel; everything else calls it.
     @Test
-    fun everyChannelIsMadeThroughTheReplacingHelper() {
+    fun noOtherChannelIsMade() {
         val direct = sources.flatMap { file ->
             file.readLines().mapIndexedNotNull { i, line ->
                 if (Regex("""createNotificationChannel\((?!context\))""").containsMatchIn(line) && !line.contains("fun createNotificationChannel") &&
-                    !(file.name == "Constants.kt" && line.trimEnd() == helperCall)
+                    !(file.name == "Constants.kt" && line.trimEnd() == "    createNotificationChannel(")
                 ) "${file.name}:${i + 1}" else null
             }
         }
-        assertEquals("channels made without moving the old one", emptyList<String>(), direct)
+        assertEquals("channels made outside createAppChannel", emptyList<String>(), direct)
+        val otherIds = sources.flatMap { file ->
+            Regex("""NotificationChannelIds\.(\w+)""").findAll(file.readText()).map { it.groupValues[1] }
+                .filter { it != "APP" && it != "OLD" }.map { "${file.name}: $it" }.toList()
+        }
+        assertEquals("channel ids other than APP", emptyList<String>(), otherIds)
     }
 
     @Test
     fun noOldChannelIdIsStillUsed() {
         val used = sources.flatMap { file ->
-            val text = withoutOldIdList(file)
-            NotificationChannelIds.REPLACES.values.filter { text.contains("\"$it\"") }.map { "${file.name}: $it" }
+            var text = file.readText().replace("\r\n", "\n")
+            if (file.name == "Constants.kt") {
+                val start = text.indexOf("val OLD")
+                text = text.removeRange(start, text.indexOf(")", start) + 1)
+            }
+            NotificationChannelIds.OLD.filter { text.contains("\"$it\"") }.map { "${file.name}: $it" }
         }
         assertEquals("old channel ids still in the code", emptyList<String>(), used)
     }
 
-    // The user 2026-12-09: on the lock screen the call showed only "Phone & Messages 00:11, 1 notification".
+    // What had a lower channel never pops up or sounds: posted silent in the one high channel.
     @Test
-    fun theCallChannelsDoNotTakeOverAHiddenLockScreen() {
-        val constants = File(code, "Constants.kt").readText()
-        assertTrue(constants.contains("if (keepLockScreen) channel.lockscreenVisibility = old.lockscreenVisibility"))
-        val service = File(code, "MyInCallService.kt").readText()
-        assertTrue(service.contains("createReplacingChannel(ongoingChannel, keepLockScreen = false)"))
-        assertTrue(service.contains("createReplacingChannel(answeredBannerChannel, keepLockScreen = false)"))
-        // Both start public; the old ids before the ones in REPLACES are removed too.
-        val ongoing = service.substringAfter("val ongoingChannel = NotificationChannel(").substringBefore("createReplacingChannel(")
-        val banner = service.substringAfter("val answeredBannerChannel = NotificationChannel(").substringBefore("createReplacingChannel(")
-        assertTrue(ongoing.contains("lockscreenVisibility = Notification.VISIBILITY_PUBLIC"))
-        assertTrue(banner.contains("lockscreenVisibility = Notification.VISIBILITY_PUBLIC"))
-        assertTrue(service.contains("deleteNotificationChannel(\"ongoing_call_channel_v5\")"))
-        assertTrue(service.contains("deleteNotificationChannel(\"answered_call_banner_v2\")"))
+    fun whatWasQuietIsPostedSilent() {
+        val service = read("MyInCallService.kt")
+        assertTrue(service.contains("if (quiet) builder.setSilent(true) else builder.extras.putBoolean(INCOMING_BANNER_EXTRA, true)"))
+        // The banner check can no longer tell the two incoming notifications by channel.
+        assertTrue(service.substringAfter("private fun verifyIncomingBannerSoon(").substringBefore("private fun ")
+            .contains("if (active?.notification?.extras?.getBoolean(INCOMING_BANNER_EXTRA) == true) return@postDelayed"))
+        assertTrue(service.contains(".setSilent(!popAsBanner)"))
+        assertTrue(read("LinkService.kt").substringAfter("private fun statusNotification()").substringBefore("private fun refreshStatusNotification()")
+            .contains(".setSilent(true)"))
+        assertTrue(read("InCallServiceEnhancements.kt").substringAfter("private fun createWarmupNotification()").contains(".setSilent(true)"))
+    }
+
+    // What had a sound in its own channel plays the phone's notification sound itself.
+    @Test
+    fun whatHadASoundStillPlaysIt() {
+        assertTrue(read("SmsDeliverReceiver.kt").contains("playNotificationAlert(context, vibrate = true)"))
+        assertTrue(read("MmsDeliverReceiver.kt").contains("playNotificationAlert(context, vibrate = true)"))
+        val service = read("MyInCallService.kt")
+        assertEquals("both missed-call notifications", 2, Regex.escape("playNotificationAlert(this, vibrate = false)").toRegex().findAll(service).count())
+        assertTrue(read("LinkService.kt").substringAfter("notify(PAIR_NOTIFICATION_ID, pairNotification(request))").substringBefore("\n    }")
+            .contains("playNotificationAlert(this, vibrate = false)"))
+        val alert = read("Constants.kt").substringAfter("internal fun playNotificationAlert(").substringBefore("internal fun androidx")
+        assertTrue(alert.contains("nm.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL) return"))
+        assertTrue(alert.contains("if (audio.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) return"))
+        assertTrue(alert.contains("if (audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL && !inCall && !androidSounds)"))
+        // The user's own channel settings win: turned down = no alert, a sound or vibration of theirs = Android's.
+        assertTrue(alert.contains("if (channel != null && channel.importance < NotificationManager.IMPORTANCE_DEFAULT) return"))
+        assertTrue(alert.contains("if (!androidVibrates && (vibrate || (audio.ringerMode == android.media.AudioManager.RINGER_MODE_VIBRATE && !androidSounds)))"))
+    }
+
+    // The user 2026-12-10: the other notifications showed only "Phone & Messages, 1 notification" on the lock screen.
+    @Test
+    fun everyNotificationHasALockScreenCopy() {
+        val service = read("MyInCallService.kt")
+        assertEquals("incoming, recovery, two missed calls", 4, Regex.escape("buildWithLockScreenCopy()").toRegex().findAll(service).count())
+        val link = read("LinkService.kt")
+        assertEquals("status", 1, Regex.escape("buildWithLockScreenCopy()").toRegex().findAll(link).count())
+        // The pairing request's copy is made before its Accept/Decline: pairing needs the unlocked phone.
+        val pair = link.substringAfter("private fun pairNotification(").substringBefore("companion object")
+        assertTrue(pair.indexOf("val lockScreenCopy = builder.build()") in 0 until pair.indexOf(".addAction(0, \"Accept\""))
+        assertTrue(pair.contains(".setPublicVersion(lockScreenCopy)"))
+        assertTrue(read("CallStateResumeService.kt").contains(".buildWithLockScreenCopy()"))
+        // Messages show only that a message came (an SMS may hold a code).
+        listOf("SmsDeliverReceiver.kt", "MmsDeliverReceiver.kt").forEach {
+            assertTrue(it, read(it).contains(".setContentTitle(\"New message\")"))
+        }
     }
 }
 

@@ -89,9 +89,10 @@ class CallStateResumeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun ensureForeground() {
-        val channelId = NotificationChannelIds.ONGOING_CALL
+        val channelId = NotificationChannelIds.APP
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Remove channel creation - use channel created by MyInCallService
+        // The app's one channel: made here too, since this can start (at boot) before the call service made it.
+        nm.createAppChannel()
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_stat_call)
@@ -99,7 +100,7 @@ class CallStateResumeService : Service() {
             .setContentText("Restoring call state…")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
+            .buildWithLockScreenCopy()
 
         // Match the manifest-declared FGS type on Android 10+.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

@@ -19,7 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 object InCallServiceEnhancements {
 
     private const val TAG = "InCallServiceFixes"
-    const val PROCESS_WARMUP_CHANNEL_ID = NotificationChannelIds.PROCESS_WARMUP
+    const val PROCESS_WARMUP_CHANNEL_ID = NotificationChannelIds.APP
     private const val PERSISTENT_SERVICE_CHANNEL_ID = "persistent_service_channel"
     private var persistentWakeLock: PowerManager.WakeLock? = null
     private var isProcessWarmedUp = false
@@ -167,42 +167,13 @@ object InCallServiceEnhancements {
         }
     }
 
-    private fun createProcessWarmupChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                PROCESS_WARMUP_CHANNEL_ID,
-                "Process Warmup",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                description = "Keeps dialer process ready for incoming calls"
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-            }
-            
-            val notificationManager = context.getSystemService(NotificationManager::class.java)
-            notificationManager.createReplacingChannel(channel)
-        }
-    }
+    // In the app's one notification channel (Constants.kt, createAppChannel).
+    private fun createProcessWarmupChannel(context: Context) =
+        context.getSystemService(NotificationManager::class.java).createAppChannel()
 
-    private fun createCriticalCallChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CRITICAL_CALL_CHANNEL_ID,
-                "Critical Calls",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Incoming call notifications with maximum priority"
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                enableLights(true)
-                enableVibration(true)
-                setBypassDnd(true)
-            }
-            
-            val notificationManager = context.getSystemService(NotificationManager::class.java)
-            notificationManager.createReplacingChannel(channel)
-        }
-    }
+    // In the app's one notification channel (Constants.kt, createAppChannel).
+    private fun createCriticalCallChannel(context: Context) =
+        context.getSystemService(NotificationManager::class.java).createAppChannel()
 
     private fun acquireProcessWakeLock(context: Context) {
         try {
@@ -232,7 +203,7 @@ object InCallServiceEnhancements {
         persistentWakeLock = null
     }
 
-    private const val CRITICAL_CALL_CHANNEL_ID = NotificationChannelIds.CRITICAL_CALL
+    private const val CRITICAL_CALL_CHANNEL_ID = NotificationChannelIds.APP
 }
 
 /**
@@ -266,6 +237,8 @@ class ProcessWarmupService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setSmallIcon(R.drawable.ic_stat_call)
+            // Its channel was the lowest one: in the one channel it never pops up or makes a sound.
+            .setSilent(true)
             .build()
 
         if (Build.VERSION.SDK_INT >= 35) {  // Android 15+ (API 35)

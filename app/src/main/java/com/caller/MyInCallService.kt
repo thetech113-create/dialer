@@ -149,6 +149,8 @@ import java.util.concurrent.ConcurrentHashMap
         )
 
 private const val OPEN_UI_AFTER_ANSWER_EXTRA = "OPEN_UI_AFTER_ANSWER_EXTRA"
+// Marks the high-priority incoming notification (the banner), now that the quiet one shares its channel.
+private const val INCOMING_BANNER_EXTRA = "com.caller.INCOMING_BANNER"
 // How often a live call with an unsaved number asks whether it was saved meanwhile.
 private const val SAVED_CONTACT_RECHECK_MS = 5_000L
 
@@ -331,15 +333,10 @@ internal fun shouldRealertIncomingBanner(
 @SuppressLint("MissingPermission", "UseFullScreenIntent")
 class MyInCallService : InCallService() {
 
-            private val incomingCallChannelId = NotificationChannelIds.INCOMING_CALL
-            // Same incoming Answer/Decline notification while the full-screen call screen is already showing
-            // that ringing call: default importance (never a heads-up banner) and silent, so the user gets ONE
-            // answering surface instead of the call screen plus a banner on top of it.
-            private val incomingQuietChannelId = NotificationChannelIds.INCOMING_CALL_QUIET
-            private val ongoingCallChannelId = NotificationChannelIds.ONGOING_CALL
+            // The app's one notification channel (the user 2026-12-10: no notification split apart from the others).
+            private val notificationChannelId = NotificationChannelIds.APP
             // The summary of the call + PC notification group, built with the call notification while the PC link runs.
             private var callGroupSummary: android.app.Notification? = null
-            private val answeredBannerChannelId = NotificationChannelIds.ANSWERED_CALL_BANNER
             // stableCallId of the ringing call whose call screen has been confirmed visible (CallActivity
             // resumed), i.e. whose heads-up banner has been retracted. Scoped to that one call, so it can never
             // quieten a different call; cleared when the screen leaves or the call is removed.
@@ -1981,77 +1978,8 @@ class MyInCallService : InCallService() {
                     notificationManager?.deleteNotificationChannel("ongoing_call_channel_v5")
                     notificationManager?.deleteNotificationChannel("answered_call_banner_v2")
 
-                    // Incoming calls need a fresh high-importance channel so Android can
-                    // choose heads-up vs full-screen presentation natively.
-                    val callChannel = NotificationChannel(
-                        incomingCallChannelId,
-                        "Incoming Calls",
-                        NotificationManager.IMPORTANCE_HIGH
-                    ).apply {
-                        description = "Incoming call status"
-                        // NO CUSTOM SOUND OR VIBRATION overrides here.
-                        // We do not want to force sound/vibration at the channel level.
-                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                        setShowBadge(false) // Prevents notification dot on app icon
-                        enableVibration(false) // Prevents unwanted vibration
-                        enableLights(false) // Prevents unwanted notification light
-                        setBypassDnd(true) // Bypass Do Not Disturb
-                        
-                        // CRITICAL FIX: Removed invalid setOngoing and setDeleteChannel calls.
-                        // 'Ongoing' is already correctly set in showOngoingCallNotification on Builder itself!
-                    }
-                    notificationManager?.createReplacingChannel(callChannel)
-
-                    val ongoingChannel = NotificationChannel(
-                        ongoingCallChannelId,
-                        "Ongoing Calls",
-                        NotificationManager.IMPORTANCE_HIGH
-                    ).apply {
-                        description = "Ongoing call status"
-                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                        setShowBadge(false)
-                        enableVibration(false)
-                        enableLights(false)
-                        setSound(null, null)
-                    }
-                    // The user 2026-12-09: the lock screen hid the call down to "Phone & Messages 00:11, 1 notification"
-                    // though the phone was set to show content. A channel's stored "hide content" wins over the
-                    // phone setting, and each new call channel took over the old one's; the call channels start
-                    // public instead (this one and the answered-call banner below).
-                    notificationManager?.createReplacingChannel(ongoingChannel, keepLockScreen = false)
-
-                    // Incoming call while its full-screen call screen is visible: below HIGH, so Android never
-                    // shows it as a heads-up banner; silent (the ringtone is played by this service, not the
-                    // channel). Answer/Decline stays available in the notification shade.
-                    val quietIncomingChannel = NotificationChannel(
-                        incomingQuietChannelId,
-                        "Incoming Calls (call screen open)",
-                        NotificationManager.IMPORTANCE_DEFAULT
-                    ).apply {
-                        description = "Incoming call while the call screen is showing"
-                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                        setShowBadge(false)
-                        enableVibration(false)
-                        enableLights(false)
-                        setSound(null, null)
-                    }
-                    notificationManager?.createReplacingChannel(quietIncomingChannel)
-
-                    // Used once right after answering from the banner in another app: the same banner turns
-                    // into the call (name, timer, Hang up) for a few seconds. Silent, no vibration.
-                    val answeredBannerChannel = NotificationChannel(
-                        answeredBannerChannelId,
-                        "Answered call banner",
-                        NotificationManager.IMPORTANCE_HIGH
-                    ).apply {
-                        description = "Shows the call timer as a banner right after answering"
-                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                        setShowBadge(false)
-                        enableVibration(false)
-                        enableLights(false)
-                        setSound(null, null)
-                    }
-                    notificationManager?.createReplacingChannel(answeredBannerChannel, keepLockScreen = false)
+                    // Every notification of the app is in one channel (Constants.kt, createAppChannel).
+                    notificationManager?.createAppChannel()
                 }
             }
 
@@ -2172,7 +2100,7 @@ class MyInCallService : InCallService() {
                     recoveryIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                val notification = NotificationCompat.Builder(this, ongoingCallChannelId)
+                val notification = NotificationCompat.Builder(this, notificationChannelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle("Call ended unexpectedly")
                     .setContentText("Tap to call $displayName again")
@@ -2183,7 +2111,7 @@ class MyInCallService : InCallService() {
                     .setOnlyAlertOnce(true)
                     .setContentIntent(recoveryPendingIntent)
                     .addAction(android.R.drawable.ic_menu_call, "Redial", recoveryPendingIntent)
-                    .build()
+                    .buildWithLockScreenCopy()
                 getSystemService(NotificationManager::class.java)
                     ?.notify(Constants.NOTIFICATION_ID_POWER_END_RECOVERY, notification)
                 Log.w(
@@ -4628,7 +4556,7 @@ class MyInCallService : InCallService() {
                         getSystemService(NotificationManager::class.java)?.activeNotifications
                             ?.firstOrNull { it.id == Constants.NOTIFICATION_ID_ONGOING_CALL }
                     }.getOrNull()
-                    if (active?.notification?.channelId == incomingCallChannelId) return@postDelayed
+                    if (active?.notification?.extras?.getBoolean(INCOMING_BANNER_EXTRA) == true) return@postDelayed
                     Log.w(
                         P2P_FORENSIC_TAG,
                         "incoming_banner action=repost source=$source callId=$ringingId reason=banner_not_posted activeChannel=${active?.notification?.channelId}"
@@ -4721,7 +4649,7 @@ class MyInCallService : InCallService() {
                     answerPendingIntent
                 )
 
-                val builder = NotificationCompat.Builder(this, if (quiet) incomingQuietChannelId else incomingCallChannelId)
+                val builder = NotificationCompat.Builder(this, notificationChannelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle("Incoming Call")
                     .setContentText(displayText)
@@ -4735,11 +4663,15 @@ class MyInCallService : InCallService() {
                     // CRITICAL FIX: Stops repeated floating every 3 seconds. Lifted only for the single update that
                     // brings the banner back after the call screen went away.
                     .setOnlyAlertOnce(!realert)
+                // Same incoming Answer/Decline notification while the full-screen call screen is already showing that
+                // ringing call: silent, never a heads-up banner (it had its own lower channel before the one channel),
+                // so the user gets ONE answering surface instead of the call screen plus a banner on top of it.
+                if (quiet) builder.setSilent(true) else builder.extras.putBoolean(INCOMING_BANNER_EXTRA, true)
 
                 if (attachFullScreen && !quiet) {
                     builder.setFullScreenIntent(automaticFullScreenPendingIntent, true)
                 }
-                return builder.build().applyLockedForegroundFlags()
+                return builder.buildWithLockScreenCopy().applyLockedForegroundFlags()
             }
 
             /** The incoming call that is ringing: STATE_RINGING, or an incoming call Telecom still reports as NEW. */
@@ -4881,7 +4813,7 @@ class MyInCallService : InCallService() {
                     contactName == "Unknown" -> phoneNumber
                     else -> contactName
                 }
-                val channelId = if (popAsBanner) answeredBannerChannelId else ongoingCallChannelId
+                val channelId = notificationChannelId
                 val builder = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle(title)
@@ -4945,7 +4877,7 @@ class MyInCallService : InCallService() {
                 val row = callRow(null)
                 // The group's summary. A locked phone that hides content shows the group as the summary's copy only,
                 // so that copy is the call row with the PC line after the timer: "00:10 · Waiting for your PC".
-                callGroupSummary = if (!withPc) null else NotificationCompat.Builder(this, ongoingCallChannelId)
+                callGroupSummary = if (!withPc) null else NotificationCompat.Builder(this, notificationChannelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle(title)
                     .setContentText(LinkState.statusText())
@@ -4957,7 +4889,7 @@ class MyInCallService : InCallService() {
                     .setGroup(LinkService.CALL_GROUP)
                     .setGroupSummary(true)
                     .setPublicVersion(
-                        NotificationCompat.Builder(this, ongoingCallChannelId)
+                        NotificationCompat.Builder(this, notificationChannelId)
                             .setSmallIcon(R.drawable.ic_stat_call)
                             .setCategory(NotificationCompat.CATEGORY_CALL)
                             .setContentIntent(pendingIntent)
@@ -5009,7 +4941,7 @@ class MyInCallService : InCallService() {
                 val title = "Missed Call"
                 val text = if (contactName == "Unknown") phoneNumber else contactName
 
-                val notification = NotificationCompat.Builder(this, incomingCallChannelId)
+                val notification = NotificationCompat.Builder(this, notificationChannelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle(title)
                     .setContentText(text)
@@ -5018,10 +4950,12 @@ class MyInCallService : InCallService() {
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setContentIntent(pendingIntent)
                     .setAutoCancel(true)
-                    .build()
+                    .buildWithLockScreenCopy()
 
                 try {
                     getSystemService(NotificationManager::class.java).notify(Constants.NOTIFICATION_ID_MISSED_CALL, notification)
+                    // Its channel had the notification sound; the one channel has none.
+                    playNotificationAlert(this, vibrate = false)
                 } catch (e: Exception) {
                     Log.e("MyInCallService", "Failed to show missed call notification: ${e.message}")
                 }
@@ -5340,7 +5274,7 @@ class MyInCallService : InCallService() {
                 val contactName = getContactName(phoneNumber) // Uses your existing getContactName function
                 val displayText = if (contactName == "Unknown" || contactName == phoneNumber) phoneNumber else "$contactName ($phoneNumber)"
 
-                val builder = NotificationCompat.Builder(this, incomingCallChannelId)
+                val builder = NotificationCompat.Builder(this, notificationChannelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setContentTitle("Missed Call")
                     .setContentText(displayText)
@@ -5350,7 +5284,9 @@ class MyInCallService : InCallService() {
                     .setContentIntent(pendingIntent)
                     .setAutoCancel(true)
 
-                nm.notify("missed_call_${phoneNumber.hashCode()}", phoneNumber.hashCode(), builder.build())
+                nm.notify("missed_call_${phoneNumber.hashCode()}", phoneNumber.hashCode(), builder.buildWithLockScreenCopy())
+                // Its channel had the notification sound; the one channel has none.
+                playNotificationAlert(this, vibrate = false)
             }
 
             }

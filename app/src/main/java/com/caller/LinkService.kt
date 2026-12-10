@@ -3,7 +3,6 @@ package com.caller
 import android.util.Log
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -245,6 +244,8 @@ class LinkService : Service(), LinkServer.Listener {
             LinkState.pairRequest = request
         }
         notifications().notify(PAIR_NOTIFICATION_ID, pairNotification(request))
+        // Its channel had the notification sound; the one channel has none.
+        playNotificationAlert(this, vibrate = false)
         return try {
             request.answer.get(PAIR_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (_: Exception) {
@@ -495,16 +496,8 @@ class LinkService : Service(), LinkServer.Listener {
 
     private fun notifications() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun createChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notifications().createReplacingChannel(
-                NotificationChannel(CHANNEL_STATUS, "PC Link Connection Status", NotificationManager.IMPORTANCE_LOW)
-            )
-            notifications().createReplacingChannel(
-                NotificationChannel(CHANNEL_PAIR, "PC Pairing Request", NotificationManager.IMPORTANCE_HIGH)
-            )
-        }
-    }
+    // Both PC notifications are in the app's one channel (Constants.kt, createAppChannel).
+    private fun createChannels() = notifications().createAppChannel()
 
     // Opens the Windows PC page in Settings. An intent with no action is sent to Messages by MainActivity.
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
@@ -524,12 +517,14 @@ class LinkService : Service(), LinkServer.Listener {
             .setContentText(LinkState.statusText())
             .setContentIntent(openAppIntent())
             .setOngoing(true)
+            // Its channel was a low one: it never pops up or makes a sound.
+            .setSilent(true)
             .addAction(0, "Stop", serviceIntent(ACTION_STOP, 1))
         // During a call it sits in one group with the call notification (followCallGroup).
         if (callGroupSummary != null) builder.setGroup(CALL_GROUP)
         // The user 2026-12-10: on the lock screen it showed only "Phone & Messages, 1 notification". The lock screen
         // shows this public version while the phone hides notification content there: the same title and line.
-        return builder.setPublicVersion(builder.build()).build()
+        return builder.buildWithLockScreenCopy()
     }
 
     private fun refreshStatusNotification() {
@@ -550,23 +545,30 @@ class LinkService : Service(), LinkServer.Listener {
         if (callGroupSummary == null) nm.cancel(CALL_GROUP_SUMMARY_ID)
     }
 
-    private fun pairNotification(request: PcPairRequest) = NotificationCompat.Builder(this, CHANNEL_PAIR)
-        .setSmallIcon(R.drawable.ic_stat_pc)
-        .setContentTitle("Pair with ${request.pcName}?")
-        .setContentText("Code ${request.sas}. Accept only if the PC shows the same code.")
-        .setContentIntent(openAppIntent())
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
-        .setAutoCancel(true)
-        .addAction(0, "Accept", serviceIntent(ACTION_PAIR_ACCEPT, 2))
-        .addAction(0, "Decline", serviceIntent(ACTION_PAIR_DECLINE, 3))
-        .build()
+    private fun pairNotification(request: PcPairRequest): android.app.Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_PAIR)
+            .setSmallIcon(R.drawable.ic_stat_pc)
+            .setContentTitle("Pair with ${request.pcName}?")
+            .setContentText("Code ${request.sas}. Accept only if the PC shows the same code.")
+            .setContentIntent(openAppIntent())
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+        // The lock-screen copy has no Accept or Decline: a paired PC gets calls and messages, so only the unlocked
+        // phone may accept it (an action button runs without unlocking).
+        val lockScreenCopy = builder.build()
+        return builder
+            .addAction(0, "Accept", serviceIntent(ACTION_PAIR_ACCEPT, 2))
+            .addAction(0, "Decline", serviceIntent(ACTION_PAIR_DECLINE, 3))
+            .setPublicVersion(lockScreenCopy)
+            .build()
+    }
 
     companion object {
         private const val ACTION_STOP = "com.caller.LINK_STOP"
         private const val ACTION_PAIR_ACCEPT = "com.caller.LINK_PAIR_ACCEPT"
         private const val ACTION_PAIR_DECLINE = "com.caller.LINK_PAIR_DECLINE"
-        private const val CHANNEL_STATUS = NotificationChannelIds.PC_LINK_STATUS
-        private const val CHANNEL_PAIR = NotificationChannelIds.PC_LINK_PAIR
+        private const val CHANNEL_STATUS = NotificationChannelIds.APP
+        private const val CHANNEL_PAIR = NotificationChannelIds.APP
         private const val STATUS_NOTIFICATION_ID = 5001
         private const val PAIR_NOTIFICATION_ID = 5002
         private const val PAIR_TIMEOUT_SECONDS = 110L

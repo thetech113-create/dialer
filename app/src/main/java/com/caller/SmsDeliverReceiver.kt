@@ -1,7 +1,6 @@
 package com.caller
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -9,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.Telephony
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -21,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class SmsDeliverReceiver : BroadcastReceiver() {
     companion object {
-        private const val SMS_NOTIFICATION_CHANNEL_ID = NotificationChannelIds.SMS
+        private const val SMS_NOTIFICATION_CHANNEL_ID = NotificationChannelIds.APP
         private const val TAG = "SmsDeliverReceiver"
         private const val DEDUP_WINDOW_MS = 10_000L
         private val recentSmsCache = ConcurrentHashMap<String, Long>()
@@ -240,6 +238,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify("sms_$phoneNumber", notificationId, notification)
+            // Its channel had the notification sound and vibration; the one channel has neither.
+            playNotificationAlert(context, vibrate = true)
 
             Log.w(TAG, "SMS notification shown for ${maskP2PDisplayValueForLog(contactName)}")
         } catch (e: Exception) {
@@ -247,23 +247,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun createNotificationChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                SMS_NOTIFICATION_CHANNEL_ID,
-                "SMS Messages",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Notifications for incoming SMS messages"
-                enableVibration(true)
-                enableLights(true)
-            }
-
-            val notificationManager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createReplacingChannel(channel)
-        }
-    }
+    // Messages are in the app's one notification channel (Constants.kt, createAppChannel).
+    private fun createNotificationChannel(context: Context) =
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createAppChannel()
 
     private fun broadcastSmsUpdate(context: Context, phoneNumber: String) {
         try {

@@ -1,14 +1,12 @@
 package com.caller
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.Telephony
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -17,7 +15,7 @@ import com.caller.logging.UltraForensicLogger
 
 class MmsDeliverReceiver : BroadcastReceiver() {
     companion object {
-        private const val MMS_NOTIFICATION_CHANNEL_ID = NotificationChannelIds.MMS
+        private const val MMS_NOTIFICATION_CHANNEL_ID = NotificationChannelIds.APP
         private const val TAG = "MmsDeliverReceiver"
     }
 
@@ -113,6 +111,14 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setVibrate(longArrayOf(0, 500))
                 .setLights(-0x1, 500, 500)
+                // On the lock screen, like an SMS: only that a message came (it showed "1 notification" before).
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(context, MMS_NOTIFICATION_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_stat_message)
+                        .setContentTitle("New message")
+                        .build()
+                )
             // A plain notification with the Messages bubble: a conversation one made ColorOS draw the Phone logo
             // (retireMessageConversations, SmsDeliverReceiver.kt).
             retireMessageConversations(context)
@@ -121,6 +127,8 @@ class MmsDeliverReceiver : BroadcastReceiver() {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify("mms_$phoneNumber", notificationId, notification)
+            // Its channel had the notification sound and vibration; the one channel has neither.
+            playNotificationAlert(context, vibrate = true)
 
             Log.w(TAG, "MMS notification shown for ${maskP2PDisplayValueForLog(contactName)}")
         } catch (e: Exception) {
@@ -128,23 +136,9 @@ class MmsDeliverReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun createNotificationChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                MMS_NOTIFICATION_CHANNEL_ID,
-                "MMS Messages",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Notifications for incoming MMS messages"
-                enableVibration(true)
-                enableLights(true)
-            }
-
-            val notificationManager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createReplacingChannel(channel)
-        }
-    }
+    // Messages are in the app's one notification channel (Constants.kt, createAppChannel).
+    private fun createNotificationChannel(context: Context) =
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createAppChannel()
 
     private fun broadcastMmsUpdate(context: Context, phoneNumber: String) {
         try {
