@@ -151,6 +151,8 @@ import java.util.concurrent.ConcurrentHashMap
 private const val OPEN_UI_AFTER_ANSWER_EXTRA = "OPEN_UI_AFTER_ANSWER_EXTRA"
 // Marks the high-priority incoming notification (the banner), now that the quiet one shares its channel.
 private const val INCOMING_BANNER_EXTRA = "com.caller.INCOMING_BANNER"
+// Marks the ongoing call notification that carries the PC part (the PC link shares it).
+private const val PC_PART_EXTRA = "com.caller.PC_PART"
 // How often a live call with an unsaved number asks whether it was saved meanwhile.
 private const val SAVED_CONTACT_RECHECK_MS = 5_000L
 
@@ -335,8 +337,6 @@ class MyInCallService : InCallService() {
 
             // The app's one notification channel (the user 2026-12-10: no notification split apart from the others).
             private val notificationChannelId = NotificationChannelIds.APP
-            // The summary of the call + PC notification group, built with the call notification while the PC link runs.
-            private var callGroupSummary: android.app.Notification? = null
             // stableCallId of the ringing call whose call screen has been confirmed visible (CallActivity
             // resumed), i.e. whose heads-up banner has been retracted. Scoped to that one call, so it can never
             // quieten a different call; cleared when the screen leaves or the call is removed.
@@ -1985,8 +1985,9 @@ class MyInCallService : InCallService() {
 
             /** startForeground for the ongoing-call notification (phone-call type). */
             private fun startCallForeground(notification: android.app.Notification) {
-                // The PC notification joins the call's group (its summary) or leaves it (the incoming call has none).
-                LinkService.followCall(callGroupSummary?.takeIf { notification.group == LinkService.CALL_GROUP })
+                // The PC link shares the call notification that carries its part, or takes its own back (the incoming
+                // call and the ended call have none).
+                LinkService.followCall(notification.takeIf { it.extras.getBoolean(PC_PART_EXTRA) })
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     startForeground(Constants.NOTIFICATION_ID_ONGOING_CALL, notification)
                     return
@@ -3051,7 +3052,7 @@ class MyInCallService : InCallService() {
                     // Mute and speaker too: otherwise the buttons kept saying "Mute" after the call was muted.
                     state.isMuted.toString(),
                     state.isSpeakerOn.toString(),
-                    // The PC link: the call notification's group and the lock-screen PC line follow it.
+                    // The PC link: the call notification's PC part follows it.
                     LinkState.running.toString(),
                     LinkState.connectedPc.orEmpty()
                 ).joinToString("|")
@@ -4856,13 +4857,23 @@ class MyInCallService : InCallService() {
                 // row of the app's own on a CallStyle notification, so this one has no CallStyle. The lock screen shows
                 // the public version while the phone hides notification content there (8.10.30 had removed it, which
                 // took the buttons off the lock screen), so it carries the same row.
-                // While the PC link runs, this and the PC notification are one group (LinkService.followCallGroup).
-                val withPc = LinkState.running
-                if (withPc) builder.setGroup(LinkService.CALL_GROUP)
+                // The user 2026-12-10: during a call the PC notification is a part of this one card, below the call
+                // ("inside one I require 2 separate"; a group still showed two cards). The PC link shares this
+                // notification (LinkService.followCallNotification), which shows its line under the name.
+                val withPc = LinkState.running && callState != "DISCONNECTED"
+                if (withPc) builder.extras.putBoolean(PC_PART_EXTRA, true)
                 val notification = builder.build()
-                fun callRow(timerFormat: String?) = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
+                val row = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
                     setTextViewText(R.id.call_lock_name, displayName)
-                    setChronometer(R.id.call_lock_timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - notification.`when`), timerFormat, true)
+                    val timer = if (withPc) R.id.call_lock_timer_beside else R.id.call_lock_timer
+                    setChronometer(timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - notification.`when`), null, true)
+                    if (withPc) {
+                        setViewVisibility(R.id.call_lock_timer, android.view.View.GONE)
+                        setViewVisibility(R.id.call_lock_timer_beside, android.view.View.VISIBLE)
+                        setViewVisibility(R.id.call_lock_pc, android.view.View.VISIBLE)
+                        setTextViewText(R.id.call_lock_pc_text, LinkState.statusText())
+                        setOnClickPendingIntent(R.id.call_lock_pc, LinkService.pcLinkPageIntent(this@MyInCallService))
+                    }
                     setImageViewResource(R.id.call_lock_mute, if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white)
                     setContentDescription(R.id.call_lock_mute, muteLabel)
                     setContentDescription(R.id.call_lock_speaker, speakerLabel)
@@ -4874,29 +4885,6 @@ class MyInCallService : InCallService() {
                     setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)
                     setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())
                 }
-                val row = callRow(null)
-                // The group's summary. A locked phone that hides content shows the group as the summary's copy only,
-                // so that copy is the call row with the PC line after the timer: "00:10 · Waiting for your PC".
-                callGroupSummary = if (!withPc) null else NotificationCompat.Builder(this, notificationChannelId)
-                    .setSmallIcon(R.drawable.ic_stat_call)
-                    .setContentTitle(title)
-                    .setContentText(LinkState.statusText())
-                    .setCategory(NotificationCompat.CATEGORY_CALL)
-                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                    .setContentIntent(pendingIntent)
-                    .setOngoing(true)
-                    .setSilent(true)
-                    .setGroup(LinkService.CALL_GROUP)
-                    .setGroupSummary(true)
-                    .setPublicVersion(
-                        NotificationCompat.Builder(this, notificationChannelId)
-                            .setSmallIcon(R.drawable.ic_stat_call)
-                            .setCategory(NotificationCompat.CATEGORY_CALL)
-                            .setContentIntent(pendingIntent)
-                            .setCustomContentView(callRow("%s · " + LinkState.statusText().replace("%", "%%")))
-                            .build()
-                    )
-                    .build()
                 val lockScreenVersion = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setCategory(NotificationCompat.CATEGORY_CALL)

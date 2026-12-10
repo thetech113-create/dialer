@@ -95,7 +95,7 @@ class SettingsPagesTest {
         assertNull(settingsPageForAction("OPEN_RECENTS"))
         val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
         val service = File(folder, "LinkService.kt").readText()
-        assertTrue("the notification names the PC page", service.contains("Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_PC_LINK)"))
+        assertTrue("the notification names the PC page", service.contains("Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_PC_LINK)"))
         assertEquals("one tap intent, used by both PC notifications", 2, Regex("setContentIntent[(]openAppIntent[(][)][)]").findAll(service).count())
         val main = File(folder, "MainActivity.kt").readText()
         assertTrue("MainActivity opens it", main.contains("settingsPageRequest = settingsPageForAction(intent.action)"))

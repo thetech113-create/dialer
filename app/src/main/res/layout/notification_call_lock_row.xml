@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The ongoing call notification, the same in the notification shade and on the lock screen (the user
-     2026-12-10, "both same type"): name, timer, Mute, Speaker and Hang up. Only views that a notification's
-     RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageButton). -->
+     2026-12-10, "both same type"): name, timer, Mute, Speaker and Hang up; while the PC link runs, the PC part too
+     (the user 2026-12-10: one card, "inside one I require 2 separate"). Only views that a notification's
+     RemoteViews may hold (LinearLayout, FrameLayout, TextView, Chronometer, ImageView, ImageButton). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -14,20 +15,38 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <!-- No "…" (the user 2026-12-09): a long name shrinks to fit the line instead, as in Recents. -->
-        <TextView
-            android:id="@+id/call_lock_name"
+        <!-- The call. With the PC part its timer stands beside the name, so the card keeps its height: Android
+             cuts a collapsed notification taller than 88 dp, and the lock screen shows it collapsed. -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:autoSizeMaxTextSize="16sp"
-            android:autoSizeMinTextSize="9sp"
-            android:autoSizeStepGranularity="0.5sp"
-            android:autoSizeTextType="uniform"
-            android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <!-- The timer; on the lock screen during a call also the PC line ("00:10 · Waiting for your PC"): shrinks
-             to fit, never "…". -->
+            <!-- No "…" (the user 2026-12-09): a long name shrinks to fit the line instead, as in Recents. -->
+            <TextView
+                android:id="@+id/call_lock_name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="16sp"
+                android:autoSizeMinTextSize="9sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
+
+            <Chronometer
+                android:id="@+id/call_lock_timer_beside"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Info"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- The timer under the name: shrinks to fit, never "…". -->
         <Chronometer
             android:id="@+id/call_lock_timer"
             android:layout_width="match_parent"
@@ -38,6 +57,53 @@
             android:autoSizeTextType="uniform"
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
+
+        <!-- The PC part, under a line: the PC icon (white on grey, like the buttons, in light and dark) and
+             "Waiting for your PC" or "Connected to <PC>"; a tap opens the PC page, as the PC notification did. -->
+        <LinearLayout
+            android:id="@+id/call_lock_pc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="2dp"
+                android:background="#66888888" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/call_lock_button_bg"
+                    android:backgroundTint="#5F6368"
+                    android:importantForAccessibility="no"
+                    android:padding="3dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_stat_pc" />
+
+                <TextView
+                    android:id="@+id/call_lock_pc_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:autoSizeMaxTextSize="13sp"
+                    android:autoSizeMinTextSize="8sp"
+                    android:autoSizeStepGranularity="0.5sp"
+                    android:autoSizeTextType="uniform"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <ImageButton

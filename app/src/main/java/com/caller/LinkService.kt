@@ -63,9 +63,9 @@ class LinkService : Service(), LinkServer.Listener {
 
     private var callState = CALL_IDLE
 
-    /** While the call notification is in this service's group (a call is up): that group's summary. */
+    /** The notification id this service is in the foreground with: its own, or the call's while sharing it. */
     @Volatile
-    private var callGroupSummary: android.app.Notification? = null
+    private var foregroundId = 0
     private var callNumber = ""
     private var battery = -1
     private var charging = false
@@ -84,7 +84,7 @@ class LinkService : Service(), LinkServer.Listener {
             if (state == CALL_IDLE && callState != CALL_IDLE) thread { callAudio.stop() }
             callState = state
             sendCall()
-            if (state == CALL_IDLE) followCallGroup(null)
+            if (state == CALL_IDLE) followCallNotification(null)
         }
     }
 
@@ -157,6 +157,7 @@ class LinkService : Service(), LinkServer.Listener {
                     this, STATUS_NOTIFICATION_ID, statusNotification(),
                     plain or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
                 )
+                foregroundId = STATUS_NOTIFICATION_ID
                 return true
             } catch (e: RuntimeException) {
                 Log.w(P2P_FORENSIC_TAG, "pc_link foreground_microphone_refused error=${e.javaClass.simpleName}: ${e.message}")
@@ -164,6 +165,7 @@ class LinkService : Service(), LinkServer.Listener {
         }
         return try {
             ServiceCompat.startForeground(this, STATUS_NOTIFICATION_ID, statusNotification(), plain)
+            foregroundId = STATUS_NOTIFICATION_ID
             true
         } catch (e: RuntimeException) {
             LinkState.error = "Android did not allow the link to start: ${e.message}"
@@ -175,7 +177,6 @@ class LinkService : Service(), LinkServer.Listener {
     override fun onDestroy() {
         Log.w(P2P_FORENSIC_TAG, "pc_link stopped wasServing=${server != null}")
         if (instance === this) instance = null
-        notifications().cancel(CALL_GROUP_SUMMARY_ID)
         callAudio.stop()
         if (receiversRegistered) {
             try {
@@ -500,10 +501,7 @@ class LinkService : Service(), LinkServer.Listener {
     private fun createChannels() = notifications().createAppChannel()
 
     // Opens the Windows PC page in Settings. An intent with no action is sent to Messages by MainActivity.
-    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_PC_LINK),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun openAppIntent(): PendingIntent = pcLinkPageIntent(this)
 
     private fun serviceIntent(action: String, requestCode: Int): PendingIntent = PendingIntent.getService(
         this, requestCode, Intent(this, LinkService::class.java).setAction(action),
@@ -520,29 +518,32 @@ class LinkService : Service(), LinkServer.Listener {
             // Its channel was a low one: it never pops up or makes a sound.
             .setSilent(true)
             .addAction(0, "Stop", serviceIntent(ACTION_STOP, 1))
-        // During a call it sits in one group with the call notification (followCallGroup).
-        if (callGroupSummary != null) builder.setGroup(CALL_GROUP)
         // The user 2026-12-10: on the lock screen it showed only "Phone & Messages, 1 notification". The lock screen
         // shows this public version while the phone hides notification content there: the same title and line.
         return builder.buildWithLockScreenCopy()
     }
 
     private fun refreshStatusNotification() {
-        if (server != null) notifications().notify(STATUS_NOTIFICATION_ID, statusNotification())
+        // While sharing the call's notification its PC part shows this state instead (no second card).
+        if (server != null && foregroundId == STATUS_NOTIFICATION_ID) notifications().notify(STATUS_NOTIFICATION_ID, statusNotification())
     }
 
-    // The user 2026-12-10: during a call the call notification and this one showed as two separate entries; they
-    // should be one, with both still showing. Android shows notifications of one group under one heading when the
-    // group has a summary, so during a call both join CALL_GROUP and the call service builds the summary (its
-    // lock-screen copy is the call row with this line, because a locked phone that hides content shows a group as its
-    // summary's copy only). A null summary = no call: this one leaves the group and the summary goes.
-    private fun followCallGroup(summary: android.app.Notification?) {
-        val wasGrouped = callGroupSummary != null
-        callGroupSummary = if (server != null) summary else null
-        val nm = notifications()
-        callGroupSummary?.let { nm.notify(CALL_GROUP_SUMMARY_ID, it) }
-        if (server != null && wasGrouped != (callGroupSummary != null)) nm.notify(STATUS_NOTIFICATION_ID, statusNotification())
-        if (callGroupSummary == null) nm.cancel(CALL_GROUP_SUMMARY_ID)
+    // The user 2026-12-10: during a call this and the call notification must be one card with both parts inside
+    // ("inside one I require 2 separate"; as a group they still showed as two cards). Two foreground services of one
+    // app may share a notification id (Android keeps it while either is in the foreground), so during a call this
+    // service is in the foreground with the call's notification, which has the PC part; after it, with its own again.
+    private fun followCallNotification(call: android.app.Notification?) {
+        if (server == null) return
+        val id = if (call != null) Constants.NOTIFICATION_ID_ONGOING_CALL else STATUS_NOTIFICATION_ID
+        if (call == null && id == foregroundId) return
+        try {
+            val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) foregroundServiceType else 0
+            ServiceCompat.startForeground(this, id, call ?: statusNotification(), types)
+            if (id != foregroundId) Log.w(P2P_FORENSIC_TAG, "pc_link notification sharedWithCall=${call != null}")
+            foregroundId = id
+        } catch (e: RuntimeException) {
+            Log.w(P2P_FORENSIC_TAG, "pc_link notification_move_refused error=${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     private fun pairNotification(request: PcPairRequest): android.app.Notification {
@@ -586,16 +587,18 @@ class LinkService : Service(), LinkServer.Listener {
             context.stopService(Intent(context, LinkService::class.java))
         }
 
-        /** The group of the call notification and the PC notification during a call. */
-        const val CALL_GROUP = "com.caller.CALL_AND_PC"
-        const val CALL_GROUP_SUMMARY_ID = 5003
+        /** Opens the Windows PC page in Settings: the PC notification and its part in the call notification. */
+        fun pcLinkPageIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_PC_LINK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         @Volatile
         private var instance: LinkService? = null
 
-        /** The call notification was posted (MyInCallService): its group's summary while grouped, else null. */
-        fun followCall(summary: android.app.Notification?) {
-            instance?.let { service -> service.main.post { service.followCallGroup(summary) } }
+        /** The call notification was posted (MyInCallService): the one with the PC part to share, else null. */
+        fun followCall(call: android.app.Notification?) {
+            instance?.let { service -> service.main.post { service.followCallNotification(call) } }
         }
     }
 }
