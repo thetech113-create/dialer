@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The ongoing call notification, the same in the notification shade and on the lock screen (the user
      2026-12-10, "both same type"): name, timer, Mute, Speaker and Hang up. Only views that a notification's
-     RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageView, ImageButton). -->
+     RemoteViews may hold (LinearLayout, TextView, Chronometer, ImageButton). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -26,30 +26,18 @@
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
+        <!-- The timer, and while the PC link runs its line after it ("00:10 · Waiting for your PC"): shrinks to
+             fit, never "…". -->
+        <Chronometer
+            android:id="@+id/call_lock_timer"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <Chronometer
-                android:id="@+id/call_lock_timer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
-
-            <!-- The PC link during a call (its notification shares this one): shown only while the link runs. -->
-            <ImageView
-                android:id="@+id/call_pc_status"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/call_lock_button_bg"
-                android:backgroundTint="#5F6368"
-                android:padding="3dp"
-                android:src="@drawable/ic_stat_pc"
-                android:visibility="gone" />
-        </LinearLayout>
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="8sp"
+            android:autoSizeStepGranularity="0.5sp"
+            android:autoSizeTextType="uniform"
+            android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Info" />
     </LinearLayout>
 
     <ImageButton

@@ -519,14 +519,18 @@ class LinkService : Service(), LinkServer.Listener {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun statusNotification() = NotificationCompat.Builder(this, CHANNEL_STATUS)
-        .setSmallIcon(R.drawable.ic_stat_pc)
-        .setContentTitle(getString(R.string.launcher_phone_label))
-        .setContentText(LinkState.statusText())
-        .setContentIntent(openAppIntent())
-        .setOngoing(true)
-        .addAction(0, "Stop", serviceIntent(ACTION_STOP, 1))
-        .build()
+    private fun statusNotification(): android.app.Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_STATUS)
+            .setSmallIcon(R.drawable.ic_stat_pc)
+            .setContentTitle(getString(R.string.launcher_phone_label))
+            .setContentText(LinkState.statusText())
+            .setContentIntent(openAppIntent())
+            .setOngoing(true)
+            .addAction(0, "Stop", serviceIntent(ACTION_STOP, 1))
+        // The user 2026-12-10: on the lock screen it showed only "Phone & Messages, 1 notification". The lock screen
+        // shows this public version while the phone hides notification content there: the same title and line.
+        return builder.setPublicVersion(builder.build()).build()
+    }
 
     private fun refreshStatusNotification() {
         // While sharing the call's notification the call row shows the PC state instead.
@@ -536,7 +540,7 @@ class LinkService : Service(), LinkServer.Listener {
     // The user 2026-12-10: during a call the PC notification and the call notification are one entry, on the lock
     // screen and unlocked. Two foreground services of one app may share a notification id (Android keeps it while
     // either is in the foreground), so during a call this service is in the foreground with the call's notification,
-    // whose row shows the PC state; after the call it has its own again.
+    // whose row shows the PC line after the timer; after the call it has its own again.
     private fun foregroundNotification(): Pair<Int, android.app.Notification> {
         val call = if (!phoneHasLiveCall(this)) null else runCatching {
             notifications().activeNotifications.firstOrNull { it.id == Constants.NOTIFICATION_ID_ONGOING_CALL }?.notification

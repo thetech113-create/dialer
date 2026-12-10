@@ -3120,7 +3120,7 @@ class MyInCallService : InCallService() {
                     // Mute and speaker too: otherwise the buttons kept saying "Mute" after the call was muted.
                     state.isMuted.toString(),
                     state.isSpeakerOn.toString(),
-                    // The PC icon in the call row follows the PC link.
+                    // The PC line in the call row follows the PC link.
                     LinkState.running.toString(),
                     LinkState.connectedPc.orEmpty()
                 ).joinToString("|")
@@ -4924,7 +4924,10 @@ class MyInCallService : InCallService() {
                 val notification = builder.build()
                 val row = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
                     setTextViewText(R.id.call_lock_name, displayName)
-                    setChronometer(R.id.call_lock_timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - notification.`when`), null, true)
+                    // The PC notification shares this one during a call (LinkService), so its line follows the timer:
+                    // "00:10 · Waiting for your PC" (the user 2026-12-10: it was replaced when the call came).
+                    val timerFormat = if (LinkState.running) "%s · " + LinkState.statusText().replace("%", "%%") else null
+                    setChronometer(R.id.call_lock_timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - notification.`when`), timerFormat, true)
                     setImageViewResource(R.id.call_lock_mute, if (syncState?.isMuted == true) R.drawable.ic_mic_off_white else R.drawable.ic_mute_white)
                     setContentDescription(R.id.call_lock_mute, muteLabel)
                     setContentDescription(R.id.call_lock_speaker, speakerLabel)
@@ -4935,13 +4938,6 @@ class MyInCallService : InCallService() {
                     setOnClickPendingIntent(R.id.call_lock_mute, mutePendingIntent)
                     setOnClickPendingIntent(R.id.call_lock_speaker, speakerPendingIntent)
                     setOnClickPendingIntent(R.id.call_lock_hang_up, buildDisconnectPendingIntent())
-                    // The PC notification shares this one during a call (LinkService): the PC icon after the timer
-                    // shows the PC link, green while a PC is connected.
-                    if (LinkState.running) {
-                        setViewVisibility(R.id.call_pc_status, android.view.View.VISIBLE)
-                        setContentDescription(R.id.call_pc_status, LinkState.statusText())
-                        if (LinkState.connectedPc != null) setInt(R.id.call_pc_status, "setColorFilter", timerGreen)
-                    }
                 }
                 val lockScreenVersion = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)

@@ -205,13 +205,13 @@ class CallAudioButtonsTest {
         assertEquals(1, Regex.escape("applyLockedForegroundFlags()").toRegex().findAll(builder).count())
         // Only methods a notification row may call: anything else and the phone cannot draw the notification.
         val calls = Regex("""(?<![.\w])(set\w+)\(""").findAll(row).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("setTextViewText", "setChronometer", "setImageViewResource", "setContentDescription", "setInt", "setOnClickPendingIntent", "setViewVisibility"), calls)
+        assertEquals(setOf("setTextViewText", "setChronometer", "setImageViewResource", "setContentDescription", "setInt", "setOnClickPendingIntent"), calls)
         assertTrue(Regex("""setInt\([^,]+, "(\w+)"""").findAll(row).all { it.groupValues[1] == "setColorFilter" })
 
         val layout = listOf("src/main/res/layout", "app/src/main/res/layout").map(::File).first { it.exists() }
             .resolve("notification_call_lock_row.xml").readText()
         val views = Regex("""<(\w+)\s""").findAll(layout).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("LinearLayout", "TextView", "Chronometer", "ImageView", "ImageButton"), views)
+        assertEquals(setOf("LinearLayout", "TextView", "Chronometer", "ImageButton"), views)
         // No "..." on the name (the user 2026-12-09): it shrinks to fit instead.
         assertFalse(layout.contains("ellipsize"))
         assertTrue(layout.substringAfter("@+id/call_lock_name").substringBefore("/>").contains("autoSizeTextType=\"uniform\""))
@@ -236,9 +236,14 @@ class CallAudioButtonsTest {
         val foreground = service.substringAfter("private fun startCallForeground(").substringBefore("private fun startImmediateCallForeground(")
         assertTrue(foreground.contains("LinkService.followCall()"))
         assertTrue(service.substringAfter("override fun onDestroy() {").substringBefore("android.util.Log.e(").contains("LinkService.followCall()"))
-        // The call row shows the PC link, and a PC change rebuilds it.
+        // The call row keeps the PC line after the timer (a "%" in a PC name must not break the timer's format), and a
+        // PC change rebuilds it.
         assertTrue(service.substringAfter("private fun buildNotificationStateKey(").substringBefore(".joinToString(").contains("LinkState.connectedPc"))
-        assertTrue(service.contains("setViewVisibility(R.id.call_pc_status, android.view.View.VISIBLE)"))
+        assertTrue(service.contains("""val timerFormat = if (LinkState.running) "%s · " + LinkState.statusText().replace("%", "%%") else null"""))
+        assertTrue(service.contains("notification.`when`), timerFormat, true)"))
+        // With no call the PC notification shows its line on the lock screen too.
+        assertTrue(link.substringAfter("private fun statusNotification()").substringBefore("private fun refreshStatusNotification()")
+            .contains("return builder.setPublicVersion(builder.build()).build()"))
     }
 
     @Test
