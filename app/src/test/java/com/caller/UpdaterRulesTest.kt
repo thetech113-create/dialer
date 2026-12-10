@@ -354,4 +354,16 @@ class MainThreadWorkTest {
         assertTrue(recheck.contains("savedContactRecheck.execute"))
         assertTrue("only a live call is updated", recheck.contains("callDisplayResolutionCache[callKey] ?: return@post"))
     }
+
+    // The user 2026-12-10: after an update the installer's "Done / Open" screen sometimes came up inside the app when
+    // it was opened. Started from the open app, the installer went into the app's own task; it must have its own.
+    @Test
+    fun theInstallerOpensInATaskOfItsOwn() {
+        val code = File(folder, "AppUpdateManager.kt").readText().replace("\r\n", "\n")
+        val open = code.substringAfter("private fun openInstaller(").substringBefore("private fun deleteInstalledUpdateIfSafe(")
+        val install = open.substringAfter("val installIntent = ")
+        assertEquals("both installer intents", 2,
+            Regex.escape("addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)").toRegex().findAll(install).count())
+        assertTrue("never only when started from outside an activity", !install.contains("if (activeContext !is Activity)"))
+    }
 }

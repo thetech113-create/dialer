@@ -745,13 +745,13 @@ object AppUpdateManager {
             // the official system Package Installer directly without offering third-party apps.
             // No "not unknown source" / installer-name extras: those claim a store or system install, which this
             // app is not, and Play Protect watches for apps that do (8.10.100).
+            // Always in a task of its own (the user 2026-12-10): started from the open app it went into the app's
+            // task, so its "Done / Open" screen, left without a tap when the update closed the app, came up again
+            // inside the app the next time it was opened.
             @Suppress("DEPRECATION")
             val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                 data = uri
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (activeContext !is Activity) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
             if (installIntent.resolveActivity(activeContext.packageManager) != null) {
@@ -759,10 +759,7 @@ object AppUpdateManager {
             } else {
                 val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    if (activeContext !is Activity) {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 activeContext.startActivity(viewIntent)
             }
