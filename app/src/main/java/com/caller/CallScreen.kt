@@ -355,6 +355,15 @@ private fun resolveLiveTalkDurationMillis(
     return (baseDuration + (currentTimeMillis - snapshotTimeMillis).coerceAtLeast(0L)).coerceAtLeast(0L)
 }
 
+internal fun callDurationForDisplay(state: CallState, now: Long, fallbackStart: Long): Long = when {
+    state.isTerminal -> state.finalDurationMillis
+    state.primaryTalkTimerRunning || state.primaryTalkDurationMillis > 0L || state.primaryState == "HOLDING" ->
+        resolveLiveTalkDurationMillis(state.primaryTalkDurationMillis, state.primaryTalkTimerRunning, state.stateSnapshotTimeMillis, now)
+    state.callStartTime > 0L -> (now - state.callStartTime).coerceAtLeast(0L)
+    fallbackStart > 0L -> (now - fallbackStart).coerceAtLeast(0L)
+    else -> 0L
+}
+
 private fun elapsedDurationFrom(
     snapshotDurationMillis: Long,
     timerRunning: Boolean,
@@ -1620,6 +1629,7 @@ private fun CallState.toTerminalUiState(
         isConference = false,
         isTerminal = true,
         disconnectTimeMillis = disconnectAtMillis,
+        finalDurationMillis = callDurationForDisplay(this, disconnectAtMillis, 0L),
         conferenceParticipants = emptyList(),
         unmergedCallCount = 0,
         totalTopLevelCalls = 0
@@ -2161,6 +2171,9 @@ class CallActivity : ComponentActivity() {
                             }
                             when {
                                 newState.isInCall -> {
+                                    if (stableInCallState.primaryCallId != newState.primaryCallId) {
+                                        isEndCallRequested = false
+                                    }
                                     callState = newState
                                     stableInCallState = newState
                                     terminalState = CallState()
@@ -2224,19 +2237,17 @@ class CallActivity : ComponentActivity() {
                         onRejectCall = {
                             localEndRequested = true
                             isEndCallRequested = true
-                            CallBubbleOverlay.suppressForTermination(this)
                             Log.w(CALL_UI_FORENSIC_TAG, "call_ui_local_end action=reject")
-                            endCall(this)
+                            endCall(renderState.primaryCallId)
                         },
                         onEndCall = {
                             localEndRequested = true
                             isEndCallRequested = true
-                            CallBubbleOverlay.suppressForTermination(this)
                             Log.w(CALL_UI_FORENSIC_TAG, "call_ui_local_end action=end")
                             // With no call left in the call service, End has nothing to disconnect: close the screen
                             // rather than wait for a terminal state that never arrives.
                             val hadServiceCall = MyInCallService.getInstance()?.hasActiveCall() == true
-                            endCall(this)
+                            endCall(renderState.primaryCallId)
                             if (!hadServiceCall) finishCallUiAfterCall("end_pressed_no_service_call")
                         },
                         onToggleMute = { toggleMute(this, renderState.isMuted) { newMuteState ->
@@ -2379,13 +2390,12 @@ class CallActivity : ComponentActivity() {
 
 // --- CALL CONTROL FUNCTIONS ---
 
-fun endCall(context: Context) {
+private fun endCall(displayedCallId: String) {
     try {
-        CallBubbleOverlay.suppressForTermination(context)
         val inCallService = MyInCallService.getInstance()
         if (inCallService != null) {
             Log.w(CALL_UI_FORENSIC_TAG, "call_disconnect_owner source=CallScreen.endCall owner=MyInCallService")
-            inCallService.disconnectCall()
+            inCallService.disconnectCall(displayedCallId)
             return
         }
         Log.w(CALL_UI_FORENSIC_TAG, "call_disconnect_owner source=CallScreen.endCall owner=blocked reason=service_unavailable")
@@ -2499,13 +2509,13 @@ fun CallingScreen(
         else -> "Earpiece"
     }
     var contactPhotoBitmap by remember(callState.contactPhotoUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    var currentTime by remember(callState.primaryCallId) { mutableStateOf(System.currentTimeMillis()) }
     var showKeypad by remember { mutableStateOf(false) }
     var dtmfInput by remember { mutableStateOf("") }
     var showConferenceManager by remember { mutableStateOf(false) }
     var showAudioRouteDialog by remember { mutableStateOf(false) }
-    var localActiveStartTime by remember { mutableLongStateOf(0L) }
-    var frozenDurationMs by remember { mutableLongStateOf(0L) }
+    var localActiveStartTime by remember(callState.primaryCallId) { mutableLongStateOf(0L) }
+    var frozenDurationMs by remember(callState.primaryCallId) { mutableLongStateOf(0L) }
 
     LaunchedEffect(hasBluetoothRoute) {
         if (!hasBluetoothRoute) {
@@ -2533,7 +2543,7 @@ fun CallingScreen(
     // CRITICAL FIX: Local Answer State
     // Telecom can take 1.5 seconds to acknowledge an answered call. 
     // This boolean immediately skips the ringing UI so the swipe slider doesn't get stuck!
-    var localAnswerRequested by remember { mutableStateOf(false) }
+    var localAnswerRequested by remember(callState.primaryCallId) { mutableStateOf(false) }
     LaunchedEffect(callState.isRinging) {
         if (!callState.isRinging) {
             localAnswerRequested = false
@@ -2561,19 +2571,11 @@ fun CallingScreen(
         }
     }
 
-    val liveDurationMs = when {
-        callState.callStartTime > 0L -> (currentTime - callState.callStartTime).coerceAtLeast(0L)
-        localActiveStartTime > 0L -> (currentTime - localActiveStartTime).coerceAtLeast(0L)
-        else -> 0L
-    }
+    val liveDurationMs = callDurationForDisplay(callState, currentTime, localActiveStartTime)
 
-    LaunchedEffect(isEnding, callState.isTerminal) {
+    LaunchedEffect(callState.primaryCallId, isEnding, callState.isTerminal) {
         if ((isEnding || callState.isTerminal) && frozenDurationMs == 0L) {
-            val durationToFreeze = if (callState.isTerminal && callState.finalDurationMillis > 0L) {
-                callState.finalDurationMillis
-            } else {
-                liveDurationMs
-            }
+            val durationToFreeze = liveDurationMs
             if (durationToFreeze > 0L) {
                 frozenDurationMs = durationToFreeze
                 Log.w(
@@ -2737,17 +2739,10 @@ fun CallingScreen(
         }
     }
 
-    val primaryTalkDurationMs = resolveLiveTalkDurationMillis(
-        snapshotDurationMillis = callState.primaryTalkDurationMillis,
-        timerRunning = callState.primaryTalkTimerRunning,
-        snapshotTimeMillis = callState.stateSnapshotTimeMillis,
-        currentTimeMillis = currentTime
-    )
-    val displayedDurationMs = when {
-        frozenDurationMs > 0L -> frozenDurationMs
-        callState.isTerminal && callState.finalDurationMillis > 0L -> callState.finalDurationMillis
-        callState.primaryTalkDurationMillis > 0L || callState.primaryTalkTimerRunning -> primaryTalkDurationMs
-        else -> liveDurationMs
+    val displayedDurationMs = if (isEnding && !callState.isTerminal && frozenDurationMs > 0L) {
+        frozenDurationMs
+    } else {
+        liveDurationMs
     }
 
     ModernCallingScreenLayout(

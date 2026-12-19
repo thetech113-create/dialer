@@ -1679,10 +1679,10 @@ class MyInCallService : InCallService() {
                 var (resolvedNumber, resolvedName) = resolveCallIdentity(call, source)
                 var resolvedPhotoUri = resolveCallPhotoUri(call, resolvedNumber, "$source:photo")
                 if (resolvedNumber.isBlank()) {
-                    resolvedNumber = previousSnapshot?.primaryNumber.orEmpty()
+                    resolvedNumber = previousSnapshot?.takeIf { wasPrimary }?.primaryNumber.orEmpty()
                 }
                 if (resolvedName.isBlank() || resolvedName == "Unknown") {
-                    resolvedName = previousSnapshot?.primaryName ?: resolvedNumber.ifBlank { "Unknown" }
+                    resolvedName = previousSnapshot?.takeIf { wasPrimary }?.primaryName ?: resolvedNumber.ifBlank { "Unknown" }
                 }
                 if (resolvedPhotoUri.isNullOrBlank()) {
                     resolvedPhotoUri = previousSnapshot?.takeIf { wasPrimary }?.primaryPhotoUri
@@ -1752,6 +1752,9 @@ class MyInCallService : InCallService() {
             }
 
             private fun captureTerminalUiSnapshot(call: Call, source: String) {
+                val displayedId = lastCallUiSnapshot?.primaryCallId
+                if (!displayedId.isNullOrEmpty() && displayedId != stableCallId(call) &&
+                    lastTerminalUiSnapshot?.primaryCallId == displayedId) return
                 lastTerminalUiSnapshot = buildTerminalUiSnapshot(call, source)
             }
 
@@ -3824,21 +3827,25 @@ class MyInCallService : InCallService() {
                 }
             }
 
-            fun disconnectCall() {
+            fun disconnectCall(displayedCallId: String? = null) {
                 try {
-                    // Set this before asking Telecom to disconnect. Its in-call signals can linger long
-                    // enough for CallActivity.onStop to otherwise recreate the overlay.
-                    bubbleSuppressedForTermination = true
-                    CallBubbleOverlay.suppressForTermination(this)
+                    val safeCalls = getSafeCalls()
+                    val targetCall = resolveDisconnectTarget(safeCalls)
+                    val liveCount = getLiveTopLevelCalls(safeCalls).size
+                    if (!disconnectMatchesDisplayedCall(displayedCallId, stableCallId(targetCall), liveCount)) {
+                        syncCalls()
+                        return
+                    }
+                    if (liveCount <= 1) {
+                        bubbleSuppressedForTermination = true
+                        CallBubbleOverlay.suppressForTermination(this)
+                    }
                     stopIncomingRingtone("disconnectCall", resetCurrentCall = true)
                     lastAppInitiatedDisconnectAtElapsedMs = SystemClock.elapsedRealtime()
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
                         UltraForensicLogger.deepest("ANSWER_PHONE_CALLS permission not granted")
                         return
                     }
-
-                    val safeCalls = getSafeCalls()
-                    val targetCall = resolveDisconnectTarget(safeCalls)
 
                     if (targetCall == null) {
                         pendingDisconnect = true
@@ -5582,6 +5589,9 @@ internal object CallAudioRouteLog {
 // turned on, in front and in the background), and the other person's voice then seems gone. When the user turned the
 // speaker on and the phone moves the call to the earpiece without the app asking, the app turns the speaker back on:
 // covering the sensor does not cancel the user's choice. Repeated restores are rate limited.
+
+internal fun disconnectMatchesDisplayedCall(displayedId: String?, liveId: String, liveCount: Int): Boolean =
+    displayedId == null || (liveId.isNotEmpty() && (displayedId == liveId || (displayedId.isEmpty() && liveCount == 1)))
 
 /** The source name of the app's own restores, so they are not taken for the user's choice. */
 internal const val SPEAKER_KEEPER_SOURCE = "speaker_keeper"

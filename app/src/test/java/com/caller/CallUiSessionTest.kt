@@ -9,6 +9,26 @@ import kotlinx.coroutines.runBlocking
 
 class CallUiSessionTest {
     @Test
+    fun staleEndCannotDisconnectTheResumedCallerOrConference() {
+        assertFalse(disconnectMatchesDisplayedCall("second", "first", 1))
+        assertFalse(disconnectMatchesDisplayedCall("child", "conference", 1))
+        assertFalse(disconnectMatchesDisplayedCall("", "second", 2))
+        assertTrue(disconnectMatchesDisplayedCall("second", "second", 2))
+        assertTrue(disconnectMatchesDisplayedCall("", "first", 1))
+    }
+
+    @Test
+    fun resumedCallContinuesItsOwnTalkTimeExcludingHold() {
+        val first = CallState(primaryCallId = "first", primaryState = "HOLDING", callStartTime = 1000L,
+            primaryTalkDurationMillis = 183141L, stateSnapshotTimeMillis = 300000L)
+        val second = CallState(primaryCallId = "second", isTerminal = true, finalDurationMillis = 19156L)
+        assertEquals(19156L, callDurationForDisplay(second, 301000L, 0L))
+        assertEquals(183141L, callDurationForDisplay(first, 301000L, 0L))
+        val resumed = first.copy(primaryState = "ACTIVE", primaryTalkTimerRunning = true)
+        assertEquals(184141L, callDurationForDisplay(resumed, 301000L, 0L))
+    }
+
+    @Test
     fun everyNewSessionHasItsOwnId() {
         val ids = (1..200).map { newCallUiSessionId() }.toSet()
         assertEquals(200, ids.size)
