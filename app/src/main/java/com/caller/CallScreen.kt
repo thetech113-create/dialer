@@ -2606,7 +2606,11 @@ fun CallingScreen(
         }
     }
 
-    DisposableEffect(context, shouldEnableProximity) {
+    DisposableEffect(context, shouldEnableProximity, callState.isSpeakerOn) {
+        if (callState.isSpeakerOn) {
+            suppressTouchesUntilMs = 0L
+            return@DisposableEffect onDispose {}
+        }
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
         val proximitySensor = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager

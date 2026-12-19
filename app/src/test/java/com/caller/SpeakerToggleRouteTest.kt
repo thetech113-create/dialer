@@ -150,6 +150,16 @@ class SpeakerKeeperTest {
     }
 
     @Test
+    fun speakerModeSkipsSensorRegistrationAndClearsTheTouchGuard() {
+        val screen = listOf("src/main", "app/src/main").map { File(it, "java/com/caller/CallScreen.kt") }.first { it.exists() }.readText()
+        val controller = screen.substringAfter("DisposableEffect(context, shouldEnableProximity, callState.isSpeakerOn) {")
+        val beforeSensor = controller.substringBefore("val sensorManager")
+        assertTrue(beforeSensor.trimStart().startsWith("if (callState.isSpeakerOn)"))
+        assertTrue(beforeSensor.contains("suppressTouchesUntilMs = 0L"))
+        assertTrue(beforeSensor.contains("return@DisposableEffect onDispose"))
+    }
+
+    @Test
     fun theProximityRuleMatchesTheCallScreen() {
         assertTrue(proximityIsNear(0f, 5f))
         assertFalse(proximityIsNear(5f, 5f))
