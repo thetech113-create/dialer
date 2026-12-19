@@ -91,27 +91,16 @@ class SpeakerKeeperTest {
     private fun keeperWithSpeakerOn() = SpeakerKeeper().apply { userChose(speaker) }
 
     @Test
-    fun theSpeakerSwitchedOffByThePhoneComesBackWhenThePhoneIsNotAtTheEar() {
+    fun coveringTheSensorDoesNotCancelTheUsersSpeakerChoice() {
         val keeper = keeperWithSpeakerOn()
-        // 2026-12-04 19:42:59: speaker -> earpiece, not asked, proximity far, home screen.
-        assertTrue(keeper.isUnwantedSwitch(speaker, earpiece, askedByApp = false))
-        assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(near = false, screenOn = true, nowMs = 1_000L))
-    }
-
-    @Test
-    fun atTheEarTheEarpieceStays() {
-        val keeper = keeperWithSpeakerOn()
-        // 2026-12-04 19:42:50: the same switch while the sensor said near.
-        assertTrue(keeper.isUnwantedSwitch(speaker, earpiece, askedByApp = false))
-        assertEquals(SpeakerKeeperDecision.AT_EAR, keeper.decide(near = true, screenOn = true, nowMs = 1_000L))
-    }
-
-    @Test
-    fun withNoSensorReadingItRestoresOnlyWhileTheScreenIsOn() {
-        val keeper = keeperWithSpeakerOn()
-        assertEquals(SpeakerKeeperDecision.PROXIMITY_UNKNOWN, keeper.decide(near = null, screenOn = false, nowMs = 1_000L))
-        assertEquals(SpeakerKeeperDecision.PROXIMITY_UNKNOWN, keeper.decide(near = null, screenOn = null, nowMs = 1_000L))
-        assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(near = null, screenOn = true, nowMs = 1_000L))
+        val previous = CallAudioRouteLog.proximityNear
+        try {
+            CallAudioRouteLog.proximityNear = true
+            assertTrue(keeper.isUnwantedSwitch(speaker, earpiece, askedByApp = false))
+            assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(nowMs = 1_000L))
+        } finally {
+            CallAudioRouteLog.proximityNear = previous
+        }
     }
 
     @Test
@@ -137,20 +126,20 @@ class SpeakerKeeperTest {
     fun itStopsFightingAPhoneThatKeepsSwitchingItOff() {
         val keeper = keeperWithSpeakerOn()
         repeat(SPEAKER_RESTORE_LIMIT) { i ->
-            assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(near = false, screenOn = true, nowMs = 1_000L + i * 2_000L))
+            assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(nowMs = 1_000L + i * 2_000L))
         }
-        assertEquals(SpeakerKeeperDecision.TOO_OFTEN, keeper.decide(near = false, screenOn = true, nowMs = 8_000L))
+        assertEquals(SpeakerKeeperDecision.TOO_OFTEN, keeper.decide(nowMs = 8_000L))
         // A minute later the protection is back (a long call can be switched again much later).
-        assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(near = false, screenOn = true, nowMs = 1_000L + SPEAKER_RESTORE_WINDOW_MS + 5_000L))
+        assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(nowMs = 1_000L + SPEAKER_RESTORE_WINDOW_MS + 5_000L))
     }
 
     @Test
     fun turningTheSpeakerOnAgainStartsCountingAfresh() {
         val keeper = keeperWithSpeakerOn()
-        repeat(SPEAKER_RESTORE_LIMIT) { keeper.decide(near = false, screenOn = true, nowMs = 1_000L) }
-        assertEquals(SpeakerKeeperDecision.TOO_OFTEN, keeper.decide(near = false, screenOn = true, nowMs = 2_000L))
+        repeat(SPEAKER_RESTORE_LIMIT) { keeper.decide(nowMs = 1_000L) }
+        assertEquals(SpeakerKeeperDecision.TOO_OFTEN, keeper.decide(nowMs = 2_000L))
         keeper.userChose(speaker)
-        assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(near = false, screenOn = true, nowMs = 3_000L))
+        assertEquals(SpeakerKeeperDecision.RESTORE, keeper.decide(nowMs = 3_000L))
     }
 
     @Test

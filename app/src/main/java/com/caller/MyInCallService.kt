@@ -74,10 +74,6 @@ import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.content.SharedPreferences
 import android.provider.CallLog.Calls
 import kotlinx.coroutines.CoroutineScope
@@ -2537,18 +2533,12 @@ class MyInCallService : InCallService() {
 
             private val speakerKeeper = SpeakerKeeper()
 
-            /** The phone moved the speaker the user chose to the earpiece: put it back unless the phone is at the ear. */
-            private fun keepSpeaker(screenOn: Boolean?) {
-                readProximityOnce(this) { near ->
-                    val decision = speakerKeeper.decide(near, screenOn, android.os.SystemClock.elapsedRealtime())
-                    val stillOnEarpiece = callAudioState?.route == CallAudioState.ROUTE_EARPIECE
-                    Log.w(
-                        P2P_FORENSIC_TAG,
-                        "speaker_keeper decision=$decision proximity=${near ?: "unknown"} screenOn=${screenOn ?: "unknown"} stillOnEarpiece=$stillOnEarpiece liveCalls=${getLiveCalls().size}"
-                    )
-                    if (decision == SpeakerKeeperDecision.RESTORE && stillOnEarpiece && getLiveCalls().isNotEmpty()) {
-                        setCallAudioRoute(CallAudioState.ROUTE_SPEAKER, SPEAKER_KEEPER_SOURCE)
-                    }
+            private fun keepSpeaker() {
+                if (callAudioState?.route != CallAudioState.ROUTE_EARPIECE || getLiveCalls().isEmpty()) return
+                val decision = speakerKeeper.decide(android.os.SystemClock.elapsedRealtime())
+                Log.w(P2P_FORENSIC_TAG, "speaker_keeper decision=$decision")
+                if (decision == SpeakerKeeperDecision.RESTORE) {
+                    setCallAudioRoute(CallAudioState.ROUTE_SPEAKER, SPEAKER_KEEPER_SOURCE)
                 }
             }
 
@@ -3766,7 +3756,7 @@ class MyInCallService : InCallService() {
                     val screenOn = runCatching { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrNull()
                     val change = CallAudioRouteLog.reported(state.route, screenOn) { getForegroundPackageName(10 * 60 * 1000L) }
                     if (change != null && speakerKeeper.isUnwantedSwitch(change.from, change.to, change.askedByApp)) {
-                        keepSpeaker(screenOn)
+                        keepSpeaker()
                     }
                     CallBubbleOverlay.showAudioState(state.isMuted, state.route == CallAudioState.ROUTE_SPEAKER)
                 }
@@ -5591,7 +5581,7 @@ internal object CallAudioRouteLog {
 // itself during calls (logs 2026-12-04 and 2026-12-05: speaker -> earpiece with askedByApp=false, 1 to 14 s after it was
 // turned on, in front and in the background), and the other person's voice then seems gone. When the user turned the
 // speaker on and the phone moves the call to the earpiece without the app asking, the app turns the speaker back on:
-// never while the phone is at the ear, and not again and again if the phone keeps switching it off.
+// covering the sensor does not cancel the user's choice. Repeated restores are rate limited.
 
 /** The source name of the app's own restores, so they are not taken for the user's choice. */
 internal const val SPEAKER_KEEPER_SOURCE = "speaker_keeper"
@@ -5606,12 +5596,6 @@ internal fun proximityIsNear(distance: Float, maxRange: Float): Boolean = distan
 internal enum class SpeakerKeeperDecision {
     /** Turn the speaker back on. */
     RESTORE,
-
-    /** The phone is at the ear: the earpiece is right. */
-    AT_EAR,
-
-    /** The sensor gave no reading and the screen is off: the phone may be at the ear, so leave it. */
-    PROXIMITY_UNKNOWN,
 
     /** Switched off again and again: stop fighting the phone for this call. */
     TOO_OFTEN
@@ -5646,49 +5630,13 @@ internal class SpeakerKeeper {
         return wanted && !askedByApp && from == CallAudioState.ROUTE_SPEAKER && to == CallAudioState.ROUTE_EARPIECE
     }
 
-    /** Whether to put the speaker back now. [near] is the proximity sensor (null: no reading). */
     @Synchronized
-    fun decide(near: Boolean?, screenOn: Boolean?, nowMs: Long): SpeakerKeeperDecision {
-        if (near == true) return SpeakerKeeperDecision.AT_EAR
-        if (near == null && screenOn != true) return SpeakerKeeperDecision.PROXIMITY_UNKNOWN
+    fun decide(nowMs: Long): SpeakerKeeperDecision {
         while (restores.isNotEmpty() && nowMs - restores.first() > SPEAKER_RESTORE_WINDOW_MS) restores.removeFirst()
         if (restores.size >= SPEAKER_RESTORE_LIMIT) return SpeakerKeeperDecision.TOO_OFTEN
         restores.addLast(nowMs)
         return SpeakerKeeperDecision.RESTORE
     }
-}
-
-/** Reads the proximity sensor once (it reports its state when a listener is added); null when it gives nothing in time. */
-internal fun readProximityOnce(context: Context, timeoutMs: Long = 600L, done: (Boolean?) -> Unit) {
-    val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-    val sensor = manager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
-    if (manager == null || sensor == null) {
-        done(null)
-        return
-    }
-    val handler = Handler(Looper.getMainLooper())
-    var finished = false
-    lateinit var listener: SensorEventListener
-    fun finish(near: Boolean?) {
-        if (finished) return
-        finished = true
-        handler.removeCallbacksAndMessages(null)
-        runCatching { manager.unregisterListener(listener) }
-        done(near)
-    }
-    listener = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            if (event.sensor.type != Sensor.TYPE_PROXIMITY) return
-            finish(proximityIsNear(event.values.firstOrNull() ?: sensor.maximumRange, sensor.maximumRange))
-        }
-
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-    }
-    if (!manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI, handler)) {
-        finish(null)
-        return
-    }
-    handler.postDelayed({ finish(null) }, timeoutMs)
 }
 
 /**
