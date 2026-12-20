@@ -157,8 +157,11 @@ object CallBubbleOverlay {
      */
     fun lastCardSwipePossible(context: Context): Boolean = needsSwipeGuard && runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val hasOwnTasks = am.appTasks.isNotEmpty()
-        hasOwnTasks && !hasSpareRecentsTask(context)
+        val tasks = am.appTasks
+        val visible = tasks.count {
+            it.taskInfo.baseIntent.flags and Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS == 0
+        }
+        protectSwipeWithBubble(tasks.size, visible, view != null && phoneRecentsFront == PhoneScreen.BUBBLE)
     }.getOrDefault(true)
 
     fun canDrawOverlays(context: Context): Boolean =
@@ -656,6 +659,7 @@ object CallBubbleOverlay {
             }
 
             try {
+                if (needsSwipeGuard) setBubbleCardOwner(appContext, true)
                 wm.addView(root, params)
                 view = root
                 Log.w(TAG, "bubble_attached")
@@ -665,6 +669,7 @@ object CallBubbleOverlay {
                 }
                 expandBubble()
             } catch (e: Exception) {
+                if (view == null && needsSwipeGuard) setBubbleCardOwner(appContext, false)
                 Log.e(TAG, "show failed on WindowManager: ${e.message}", e)
             }
         }
@@ -689,6 +694,7 @@ object CallBubbleOverlay {
         runCatching {
             wm?.removeViewImmediate(current)
         }
+        if (needsSwipeGuard) setBubbleCardOwner(context, false)
     }
 }
 
@@ -698,3 +704,7 @@ internal fun bubbleAppSelectedAfterRecents(foreground: String, launcher: String)
 
 internal fun restoreBubbleOnFocus(recentsOpenedAt: Long, callVisible: Boolean, ongoing: Boolean): Boolean =
     recentsOpenedAt != 0L && !callVisible && ongoing
+
+// Direct entry keeps the last-card guard. From Home, the attached bubble already replaced the phone card.
+internal fun protectSwipeWithBubble(taskCount: Int, visibleCards: Int, bubbleOwnsCard: Boolean): Boolean =
+    taskCount > 0 && visibleCards < 2 && !(bubbleOwnsCard && visibleCards == 0)

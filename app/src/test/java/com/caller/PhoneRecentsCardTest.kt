@@ -15,6 +15,19 @@ class PhoneRecentsCardTest {
     )
 
     @Test
+    fun directOverviewKeepsOneProtectedCardButHomeBubbleReplacesIt() {
+        assertEquals(1, phoneTasks.count { hiddenFromRecents(it, PhoneScreen.CALL) == false })
+        assertTrue(protectSwipeWithBubble(2, 1, bubbleOwnsCard = false))
+        assertTrue(phoneTasks.all { hiddenFromRecents(it, PhoneScreen.BUBBLE) == true })
+        assertTrue(phoneTasks.none { removedTaskHeldCard(it, PhoneScreen.BUBBLE) })
+        assertNull(hiddenFromRecents(MessagingActivity::class.java.name, PhoneScreen.BUBBLE))
+        assertFalse(protectSwipeWithBubble(2, 0, bubbleOwnsCard = true))
+        assertTrue(protectSwipeWithBubble(2, 1, bubbleOwnsCard = true))
+        assertTrue(protectSwipeWithBubble(1, 0, bubbleOwnsCard = false))
+        assertFalse(protectSwipeWithBubble(0, 0, bubbleOwnsCard = false))
+    }
+
+    @Test
     fun returningToTheKeypadOrMessagesReleasesOnlyAnOngoingHiddenCall() {
         assertTrue(restoreBubbleOnFocus(100L, callVisible = false, ongoing = true))
         assertFalse(restoreBubbleOnFocus(100L, callVisible = true, ongoing = true))

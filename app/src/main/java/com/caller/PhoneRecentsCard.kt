@@ -5,7 +5,7 @@ import android.content.Context
 import android.util.Log
 
 /** The phone app's two screens. During a call they share one Recents card: the one that was in front last. */
-internal enum class PhoneScreen { CALL, MAIN }
+internal enum class PhoneScreen { CALL, MAIN, BUBBLE }
 
 /**
  * Whether a task of ours must be hidden from Recents while [front] holds the card; null = not a phone-screen task
@@ -18,12 +18,22 @@ internal fun hiddenFromRecents(baseClass: String, front: PhoneScreen): Boolean? 
     else -> null
 }
 
-/**
- * Shows one Recents card for the phone app: [front]'s. Both tasks stay as they are, only their Recents flag changes, so
- * nothing is closed or restarted. With one card the floating pill hides when Recents opens (CallBubbleOverlay), which
- * is what keeps ColorOS from killing the app on a swipe.
- */
+// The OPPO bubble takes the place of the phone card until the overlay is detached.
+private var requestedPhoneScreen = PhoneScreen.MAIN
+private var bubbleOwnsCard = false
+
 internal fun showPhoneRecentsCard(context: Context, front: PhoneScreen) {
+    requestedPhoneScreen = front
+    applyPhoneCard(context, if (bubbleOwnsCard) PhoneScreen.BUBBLE else front)
+}
+
+internal fun setBubbleCardOwner(context: Context, attached: Boolean) {
+    if (bubbleOwnsCard == attached) return
+    bubbleOwnsCard = attached
+    applyPhoneCard(context, if (attached) PhoneScreen.BUBBLE else requestedPhoneScreen)
+}
+
+private fun applyPhoneCard(context: Context, front: PhoneScreen) {
     phoneRecentsFront = front
     runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
