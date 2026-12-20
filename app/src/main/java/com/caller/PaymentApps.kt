@@ -43,7 +43,7 @@ fun isPaymentApp(packageName: String): Boolean = packageName in PAYMENT_APP_PACK
 internal data class ActivityEvent(val pkg: String, val cls: String, val type: Int)
 
 /** What is in front: [pkg] is blank when it cannot be told; [why] says how it was decided, for the log. */
-internal data class ForegroundReading(val pkg: String, val why: String)
+internal data class ForegroundReading(val pkg: String, val why: String, val resumedClass: String = "")
 
 private const val EVENT_RESUMED = 1 // ACTIVITY_RESUMED (MOVE_TO_FOREGROUND before Android 10)
 private const val EVENT_PAUSED = 2 // ACTIVITY_PAUSED (MOVE_TO_BACKGROUND before Android 10)
@@ -63,7 +63,7 @@ internal fun foregroundFromEvents(events: List<ActivityEvent>, launcher: String)
     val inFront = resumed.values.toList().distinct()
     return when {
         inFront.isEmpty() -> ForegroundReading("", "nothing_resumed")
-        inFront.size == 1 -> ForegroundReading(inFront[0], "only_resumed")
+        inFront.size == 1 -> ForegroundReading(inFront[0], "only_resumed", resumed.keys.last().substringAfter("/"))
         // Several apps look resumed: never the home screen then; the most recent other app.
         else -> ForegroundReading(inFront.filter { it != launcher }.last(), "several_resumed:" + inFront.joinToString("+"))
     }

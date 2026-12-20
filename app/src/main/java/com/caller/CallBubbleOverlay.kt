@@ -44,6 +44,7 @@ object CallBubbleOverlay {
      */
     private val needsSwipeGuard = Build.MANUFACTURER.equals("OPPO", true) || Build.BRAND.equals("OPPO", true)
     @Volatile private var recentsOpenedAtMs = 0L
+    private var homeGestureAfterOverview = false
 
     @Volatile
     var isCallActivityVisible: Boolean = false
@@ -111,6 +112,7 @@ object CallBubbleOverlay {
     fun allowForNewOngoingCall() {
         terminationSuppression.value = false
         recentsOpenedAtMs = 0L
+        homeGestureAfterOverview = false
     }
 
     fun isOngoingCallUiActionAllowed(): Boolean {
@@ -183,12 +185,14 @@ object CallBubbleOverlay {
     fun onUserLeftToHome() {
         Log.w(TAG, "user_left_to_home: Recents suppression cleared (since=$recentsOpenedAtMs)")
         recentsOpenedAtMs = 0L
+        homeGestureAfterOverview = false
     }
 
     fun onNonCallWindowFocused() {
         val service = MyInCallService.getInstance() ?: return
         if (!restoreBubbleOnFocus(recentsOpenedAtMs, isCallActivityVisible, service.isOngoingCallForBubble())) return
         recentsOpenedAtMs = 0L
+        homeGestureAfterOverview = false
         Log.w(TAG, "recents_exit: non-call window focused")
         service.showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
     }
@@ -200,9 +204,18 @@ object CallBubbleOverlay {
         if (home.isBlank()) return false
         // Only a resume after the gesture can establish that the user selected an app.
         val lookback = (System.currentTimeMillis() - opened).coerceIn(0L, 30_000L)
-        val foreground = readForeground(context, home, lookback).pkg
-        if (foreground == context.packageName || !bubbleAppSelectedAfterRecents(foreground, home)) return false
+        val reading = readForeground(context, home, lookback)
+        val foreground = reading.pkg
+        if (foreground == context.packageName) return false
+        if (!bubbleAppSelectedAfterRecents(foreground, home)) {
+            if (!homeGestureAfterOverview || foreground != home) return false
+            val homeActivity = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .resolveActivity(context.packageManager)
+            if (!resumedHomeAfterOverview(reading, home, homeActivity?.className)) return false
+            Log.w(TAG, "recents_exit: Home resumed after overview")
+        }
         recentsOpenedAtMs = 0L
+        homeGestureAfterOverview = false
         return true
     }
 
@@ -227,7 +240,15 @@ object CallBubbleOverlay {
                 return
             }
             if (reason != "recentapps") return
-            recentsOpenedAtMs = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            // ColorOS can send several copies for one gesture. Keep the first timestamp
+            // so a duplicate cannot discard the launcher's resume event.
+            if (recentsOpenedAtMs == 0L || isCallActivityVisible || isShowing() ||
+                startedCallScreens.isNotEmpty() || now - recentsOpenedAtMs >= 500L) {
+                homeGestureAfterOverview = isOverviewExitGesture(recentsOpenedAtMs, now,
+                    isCallActivityVisible || startedCallScreens.isNotEmpty(), isShowing())
+                recentsOpenedAtMs = now
+            }
             if (lastCardPossible) hide(ctx)
         }
     }
@@ -708,3 +729,9 @@ internal fun restoreBubbleOnFocus(recentsOpenedAt: Long, callVisible: Boolean, o
 // Direct entry keeps the last-card guard. From Home, the attached bubble already replaced the phone card.
 internal fun protectSwipeWithBubble(taskCount: Int, visibleCards: Int, bubbleOwnsCard: Boolean): Boolean =
     taskCount > 0 && visibleCards < 2 && !(bubbleOwnsCard && visibleCards == 0)
+
+internal fun isOverviewExitGesture(openedAt: Long, now: Long, callScreenUp: Boolean, bubbleUp: Boolean): Boolean =
+    openedAt > 0L && now - openedAt >= 500L && !callScreenUp && !bubbleUp
+
+internal fun resumedHomeAfterOverview(reading: ForegroundReading, launcher: String, homeClass: String?): Boolean =
+    !homeClass.isNullOrBlank() && reading.pkg == launcher && reading.resumedClass == homeClass

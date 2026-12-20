@@ -15,6 +15,24 @@ class PhoneRecentsCardTest {
     )
 
     @Test
+    fun leavingOverviewForHomeRequiresANewGestureAndTheHomeActivity() {
+        assertFalse(isOverviewExitGesture(0L, 1000L, false, false))
+        assertFalse(isOverviewExitGesture(1000L, 1079L, false, false))
+        assertFalse(isOverviewExitGesture(1000L, 4200L, true, false))
+        assertFalse(isOverviewExitGesture(1000L, 4200L, false, true))
+        assertTrue(isOverviewExitGesture(1000L, 4200L, false, false))
+        val home = ActivityEvent("launcher", "Home", 1)
+        val overview = ActivityEvent("launcher", "Overview", 1)
+        fun homeVisible(vararg events: ActivityEvent) =
+            resumedHomeAfterOverview(foregroundFromEvents(events.toList(), "launcher"), "launcher", "Home")
+        assertFalse(homeVisible())
+        assertFalse(homeVisible(overview))
+        assertFalse(homeVisible(home, home.copy(type = 2)))
+        assertFalse(homeVisible(home, overview))
+        assertTrue(homeVisible(overview, home))
+    }
+
+    @Test
     fun directOverviewKeepsOneProtectedCardButHomeBubbleReplacesIt() {
         assertEquals(1, phoneTasks.count { hiddenFromRecents(it, PhoneScreen.CALL) == false })
         assertTrue(protectSwipeWithBubble(2, 1, bubbleOwnsCard = false))
