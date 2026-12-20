@@ -1871,10 +1871,11 @@ class MyInCallService : InCallService() {
                     try {
                         val currentState = getCurrentCallStateFromSync()
                         if (currentState.isInCall && currentState.primaryState in setOf("ACTIVE", "HOLDING", "CONFERENCE", "DIALING") &&
-                            !CallBubbleOverlay.isCallActivityVisible &&
+                            !CallBubbleOverlay.isCallActivityVisible && !isCallScreenStartedForCurrentCall() &&
                             !CallBubbleOverlay.isShowing() && isOngoingCallForBubble() && isDisplayInteractive() &&
                             getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false &&
-                            CallBubbleOverlay.canShow(this@MyInCallService)
+                            CallBubbleOverlay.canShow(this@MyInCallService) &&
+                            CallBubbleOverlay.canRestoreOutsideRecents(this@MyInCallService, ::getDefaultLauncherPackage)
                         ) {
                             showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
                         }
@@ -2399,20 +2400,15 @@ class MyInCallService : InCallService() {
                 return super.onUnbind(intent)
             }
 
-            private var lastCardSwipeAt = 0L
-            private val restoreAfterCardSwipe = object : Runnable {
+            private val restoreAfterCardRemoval = object : Runnable {
                 override fun run() {
-                    val phoneTaskRemains = runCatching {
-                        getSystemService(android.app.ActivityManager::class.java).appTasks.any {
-                            hiddenFromRecents(it.taskInfo.baseIntent.component?.className.orEmpty(), PhoneScreen.CALL) != null
-                        }
-                    }.getOrDefault(true)
-                    if (isOngoingCallForBubble() && waitForPhoneTaskRemoval(phoneTaskRemains, SystemClock.elapsedRealtime() - lastCardSwipeAt)) {
-                        bgHandler.postDelayed(this, 250L)
+                    if (!isOngoingCallForBubble() || CallBubbleOverlay.isCallActivityVisible ||
+                        !CallBubbleOverlay.canDrawOverlays(this@MyInCallService)) return
+                    if (!CallBubbleOverlay.canRestoreOutsideRecents(this@MyInCallService, ::getDefaultLauncherPackage)) {
+                        bgHandler.postDelayed(this, 750L)
                         return
                     }
-                    CallBubbleOverlay.finishSwipeRecovery()
-                    if (isOngoingCallForBubble() && !CallBubbleOverlay.isCallActivityVisible && isDisplayInteractive()) {
+                    if (!CallBubbleOverlay.isShowing() && isDisplayInteractive()) {
                         showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
                     }
                 }
@@ -2420,6 +2416,9 @@ class MyInCallService : InCallService() {
 
             override fun onTaskRemoved(rootIntent: Intent?) {
                 super.onTaskRemoved(rootIntent)
+                // The swiped card may have been the spare task that made the pill safe: drop the pill
+                // before a second swipe can find it. With no card of ours left the pill stays (or returns).
+                if (CallBubbleOverlay.lastCardSwipePossible(this)) CallBubbleOverlay.hide(this)
                 val liveCalls = getLiveCalls()
                 val hasActiveSession = hasLiveOrStickyCallSession()
                 Log.w(
@@ -2432,11 +2431,9 @@ class MyInCallService : InCallService() {
                 if (removedTaskHeldCard(removedBase, phoneRecentsFront)) {
                     // The phone app's one card stands for both its screens: swiped away, the hidden one goes with it.
                     if (hiddenFromRecents(removedBase, PhoneScreen.CALL) != null) {
-                        CallBubbleOverlay.onPhoneCardSwiped(this)
                         removePhoneTasks(this)
-                        lastCardSwipeAt = SystemClock.elapsedRealtime()
-                        bgHandler.removeCallbacks(restoreAfterCardSwipe)
-                        bgHandler.postDelayed(restoreAfterCardSwipe, 250L)
+                        bgHandler.removeCallbacks(restoreAfterCardRemoval)
+                        bgHandler.postDelayed(restoreAfterCardRemoval, 250L)
                     }
 
                     // Task was swiped from Recents: immediately clear activity-visible gate so the overlay
@@ -2857,6 +2854,7 @@ class MyInCallService : InCallService() {
                         onHangUp = { disconnectCall() }
                     )
                 } else {
+                    // Also drops a stale pill: it must not outlive the spare Recents task (canShow).
                     CallBubbleOverlay.hide(this)
                     Log.w(
                         P2P_FORENSIC_TAG,
@@ -3259,6 +3257,7 @@ class MyInCallService : InCallService() {
                 // A newly added Telecom call begins a new session and may use the bubble again.
                 bubbleSuppressedForTermination = false
                 CallBubbleOverlay.allowForNewOngoingCall()
+                CallBubbleOverlay.watchRecents(this)
                 // First call of a session: remember whether the app was on screen, so the call screen can
                 // return to the app (not the home screen) when the call ends.
                 if (getLiveCalls().count { it !== call } == 0) {
@@ -5763,7 +5762,3 @@ internal object RecentsBackgroundSync {
         return storage.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 }
-
-
-internal fun waitForPhoneTaskRemoval(phoneTaskRemains: Boolean, elapsedMs: Long): Boolean =
-    phoneTaskRemains && elapsedMs < 1500L

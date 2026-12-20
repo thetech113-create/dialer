@@ -37,6 +37,14 @@ object CallBubbleOverlay {
     private var activeFallbackStatus: String = "Dialing..."
     private var receiverRegistered = false
 
+    /**
+     * Set when Recents opens; cleared only when the user is known to have left for Home or with Back, or a new call
+     * starts. The call screen coming up again does not clear it: it can resume in the middle of the swipe-up gesture
+     * (2026-11-29 19:11:55), and the pill was then put back while Recents was open, so the swipe killed the app.
+     */
+    private val needsSwipeGuard = Build.MANUFACTURER.equals("OPPO", true) || Build.BRAND.equals("OPPO", true)
+    @Volatile private var recentsOpenedAtMs = 0L
+
     @Volatile
     var isCallActivityVisible: Boolean = false
 
@@ -102,7 +110,7 @@ object CallBubbleOverlay {
     /** Called only when Telecom reports a new call to the in-call service. */
     fun allowForNewOngoingCall() {
         terminationSuppression.value = false
-        finishSwipeRecovery()
+        recentsOpenedAtMs = 0L
     }
 
     fun isOngoingCallUiActionAllowed(): Boolean {
@@ -127,23 +135,105 @@ object CallBubbleOverlay {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
+    /**
+     * ColorOS Athena kills the package when its last Recents card is swiped while it owns a visible
+     * overlay window like this pill, and skips the kill only while another task of the package is in
+     * Recents. So the pill may exist only while at least two of our tasks are visible in Recents.
+     */
+    fun hasSpareRecentsTask(context: Context): Boolean = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        am.appTasks.count { task ->
+            val flags = task.taskInfo.baseIntent?.flags ?: Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            flags and Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS == 0
+        } >= 2
+    }.getOrDefault(false)
+
+    /**
+     * True while a swipe in Recents could still hit our last card: no spare card exists but at least one
+     * of our tasks does (Android lists the front task even when it is hidden). Once every task of ours is gone there
+     * is nothing left for ColorOS Athena to kill on a swipe, so the pill may be attached again right away, as it is
+     * on the Redmi/HyperOS.
+     * Fails closed: if the task list cannot be read, a last-card swipe is assumed possible.
+     */
+    fun lastCardSwipePossible(context: Context): Boolean = needsSwipeGuard && runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val hasOwnTasks = am.appTasks.isNotEmpty()
+        hasOwnTasks && !hasSpareRecentsTask(context)
+    }.getOrDefault(true)
+
     fun canDrawOverlays(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
 
+    /**
+     * With a single Recents card the pill is still allowed, because it hides itself the moment Recents
+     * opens (see recentsReceiver), which always happens before a swipe. After any task removal it hides
+     * while a last-card swipe is still possible (lastCardSwipePossible) and returns once none is left.
+     */
     fun canShow(context: Context): Boolean = canDrawOverlays(context)
 
-    private var swipeRecoveryPending = false
-
-    fun onPhoneCardSwiped(service: MyInCallService) {
-        if (!Build.MANUFACTURER.equals("OPPO", true) && !Build.BRAND.equals("OPPO", true)) return
-        swipeRecoveryPending = true
-        hide(service)
-        Log.w(TAG, "call_card_swiped: bubble detached")
+    /**
+     * ColorOS sends "recentapps" at the START of every swipe-up gesture, including one that ends at Home,
+     * so that signal alone cannot tell Home from Recents. Activity.onUserLeaveHint fires for a Home exit
+     * but not for a Recents exit (checked on the OPPO against the launcher's own final state: Normal vs
+     * Overview), so it clears the Recents suppression before the pill is created.
+     */
+    fun onUserLeftToHome() {
+        Log.w(TAG, "user_left_to_home: Recents suppression cleared (since=$recentsOpenedAtMs)")
+        recentsOpenedAtMs = 0L
     }
 
-    fun finishSwipeRecovery() {
-        swipeRecoveryPending = false
+    fun canRestoreOutsideRecents(context: Context, launcher: () -> String): Boolean {
+        val opened = recentsOpenedAtMs
+        if (opened == 0L || !lastCardSwipePossible(context)) return true
+        val home = launcher()
+        if (home.isBlank()) return false
+        // Only a resume after the gesture can establish that the user selected an app.
+        val lookback = (System.currentTimeMillis() - opened).coerceIn(0L, 30_000L)
+        val foreground = readForeground(context, home, lookback).pkg
+        if (foreground == context.packageName || !bubbleAppSelectedAfterRecents(foreground, home)) return false
+        recentsOpenedAtMs = 0L
+        return true
     }
+
+    private var recentsWatcherRegistered = false
+
+    /**
+     * The system broadcasts ACTION_CLOSE_SYSTEM_DIALOGS with reason "recentapps" when Recents opens.
+     * Without a spare Recents card, ColorOS Athena would kill us on the next swipe while the pill exists.
+     */
+    private val recentsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val ctx = context ?: return
+            val reason = intent?.getStringExtra("reason").orEmpty()
+            val spare = hasSpareRecentsTask(ctx)
+            val lastCardPossible = lastCardSwipePossible(ctx)
+            Log.w(TAG, "close_system_dialogs reason=$reason spareRecentsTask=$spare lastCardSwipePossible=$lastCardPossible pillShowing=${view != null}")
+            if (reason == "homekey") {
+                onUserLeftToHome()
+                return
+            }
+            if (reason != "recentapps") return
+            recentsOpenedAtMs = System.currentTimeMillis()
+            if (lastCardPossible) hide(ctx)
+        }
+    }
+
+    /** Keeps watching for the whole process lifetime; it only reacts while a pill exists or is about to. */
+    fun watchRecents(context: Context) {
+        if (!needsSwipeGuard || recentsWatcherRegistered) return
+        runCatching {
+            @Suppress("DEPRECATION")
+            val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                recentsReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            recentsWatcherRegistered = true
+        }.onFailure { Log.e(TAG, "watchRecents failed: ${it.message}") }
+    }
+
 
     private fun resolveOverlayWindowContext(fallbackContext: Context): Context {
         // On Xiaomi MIUI/HyperOS (Redmi 13C), attaching the overlay via the active foreground
@@ -357,9 +447,14 @@ object CallBubbleOverlay {
             Log.w(TAG, "skip: overlay permission missing")
             return
         }
+        if (recentsOpenedAtMs != 0L && lastCardSwipePossible(context)) {
+            Log.w(TAG, "skip: Recents was opened since the call screen and a last-card swipe is still possible")
+            return
+        }
+
         handler.post {
             if (isCallActivityVisible) return@post
-            if (!canShowForOngoingCall() || swipeRecoveryPending) return@post
+            if (!canShowForOngoingCall() || (recentsOpenedAtMs != 0L && lastCardSwipePossible(context))) return@post
 
             val overlayContext = resolveOverlayWindowContext(context)
             val appContext = context.applicationContext
@@ -428,6 +523,7 @@ object CallBubbleOverlay {
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
                 setOnClickListener {
+                    hide(appContext)
                     onHangUp()
                 }
             }
@@ -584,3 +680,7 @@ object CallBubbleOverlay {
         }
     }
 }
+
+
+internal fun bubbleAppSelectedAfterRecents(foreground: String, launcher: String): Boolean =
+    foreground.isNotBlank() && launcher.isNotBlank() && foreground != launcher && foreground != "com.android.systemui"
