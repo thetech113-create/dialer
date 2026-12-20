@@ -15,6 +15,18 @@ class PhoneRecentsCardTest {
     )
 
     @Test
+    fun colorOsReturnWithoutCardSwipeMatchesRecordedGesturePairsOnlyAfterOverview() {
+        // OPPO 19:40:12.115 -> 13.363 -> 13.451, then 19:40:36.531 -> 38.098 -> 38.245.
+        for ((opened, next, duplicate) in listOf(Triple(12115L, 13363L, 13451L), Triple(36531L, 38098L, 38245L))) {
+            val exit = isOverviewExitGesture(opened, next, callScreenUp = false, bubbleUp = false)
+            assertFalse(isPairedOverviewExit(exit, 0L))
+            assertTrue(isPairedOverviewExit(exit, duplicate - next))
+            assertFalse(isPairedOverviewExit(false, duplicate - next))
+        }
+        assertFalse(isPairedOverviewExit(true, 501L))
+    }
+
+    @Test
     fun leavingOverviewForHomeRequiresANewGestureAndTheHomeActivity() {
         assertFalse(isOverviewExitGesture(0L, 1000L, false, false))
         assertFalse(isOverviewExitGesture(1000L, 1079L, false, false))

@@ -219,6 +219,39 @@ object CallBubbleOverlay {
         return true
     }
 
+    // On ColorOS the second gesture can emit a pair of recentapps broadcasts
+    // without a launcher resume. Recheck after the gesture settles.
+    private fun scheduleOverviewExitCheck(gestureAt: Long) {
+        handler.postDelayed({
+            if (recentsOpenedAtMs != gestureAt || !homeGestureAfterOverview ||
+                isCallActivityVisible || startedCallScreens.isNotEmpty() || isShowing()) return@postDelayed
+            val service = MyInCallService.getInstance() ?: return@postDelayed
+            if (!canShowForOngoingCall() || !canDrawOverlays(service) ||
+                !service.getSystemService(android.os.PowerManager::class.java).isInteractive ||
+                service.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return@postDelayed
+
+            // The gesture alone cannot prove that Overview closed. Only allow the
+            // bubble once Android confirms there is no remaining swipeable card.
+            setBubbleCardOwner(service, true)
+            val safe = runCatching {
+                service.getSystemService(android.app.ActivityManager::class.java).appTasks.none {
+                    it.taskInfo.baseIntent.flags and Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS == 0
+                }
+            }.getOrDefault(false)
+            if (!safe) {
+                setBubbleCardOwner(service, false)
+                Log.w(TAG, "recents_exit: card still visible")
+                return@postDelayed
+            }
+            onUserLeftToHome()
+            Log.w(TAG, "recents_exit: paired gesture, phone card hidden")
+            service.showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+            handler.post {
+                if (!isShowing()) setBubbleCardOwner(service, false)
+            }
+        }, 500L)
+    }
+
     private var recentsWatcherRegistered = false
 
     /**
@@ -250,6 +283,9 @@ object CallBubbleOverlay {
                 recentsOpenedAtMs = now
             }
             if (lastCardPossible) hide(ctx)
+            if (lastCardPossible && isPairedOverviewExit(homeGestureAfterOverview, now - recentsOpenedAtMs)) {
+                scheduleOverviewExitCheck(recentsOpenedAtMs)
+            }
         }
     }
 
@@ -699,7 +735,11 @@ object CallBubbleOverlay {
     fun hide(context: Context) {
         handler.removeCallbacksAndMessages(null)
         unregisterReceiverIfNeeded(context)
-        val current = view ?: return
+        val current = view
+        if (current == null) {
+            if (needsSwipeGuard) setBubbleCardOwner(context, false)
+            return
+        }
         Log.w(TAG, "bubble_removed")
         val wm = windowManagerRef
             ?: (context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
@@ -735,3 +775,6 @@ internal fun isOverviewExitGesture(openedAt: Long, now: Long, callScreenUp: Bool
 
 internal fun resumedHomeAfterOverview(reading: ForegroundReading, launcher: String, homeClass: String?): Boolean =
     !homeClass.isNullOrBlank() && reading.pkg == launcher && reading.resumedClass == homeClass
+
+internal fun isPairedOverviewExit(secondGesture: Boolean, gapMs: Long): Boolean =
+    secondGesture && gapMs in 1L..250L
