@@ -732,7 +732,7 @@ class MyInCallService : InCallService() {
                 // (an old instance stopping after a new one started).
                 // Only the call screen of THIS call's session (an old call's screen being backgrounded is not the user).
                 val ownSession = callScreenSessionId.isBlank() || callScreenSessionId == callUiSessionId
-                if (ownSession && clearsRecentsOnCallUiExit(source) && userNavigatedAway()) {
+                if (source == "MainActivity.onUserLeaveHint" || source == "MainActivity.onBackPressed") {
                     CallBubbleOverlay.onUserLeftToHome()
                 }
                 val userLeftCallScreen = ownSession && (
@@ -5764,11 +5764,4 @@ internal object RecentsBackgroundSync {
         }
         return storage.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
-}
-
-
-internal fun clearsRecentsOnCallUiExit(source: String): Boolean = when (source) {
-    "CallActivity.onUserLeaveHint", "CallActivity.dispatcher_back", "CallActivity.back_press",
-    "MainActivity.onUserLeaveHint", "MainActivity.onBackPressed" -> true
-    else -> false
 }

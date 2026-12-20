@@ -2008,6 +2008,7 @@ class CallActivity : ComponentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (hasLiveCall() && !isFinishingCallUi && !isEndCallRequested) {
+                        CallBubbleOverlay.onUserLeftToHome()
                         backgroundCallUiDuringActiveCall("dispatcher_back")
                     } else {
                         finishCallUiAfterCall("dispatcher_back")
@@ -2352,6 +2353,7 @@ class CallActivity : ComponentActivity() {
             // Do NOT call finishAndRemoveTask() here: removing the task on swipe-up/Home destroys
             // CallActivity and triggers task removal cleanup in the OS, causing OEM dialer handover.
             CallBubbleOverlay.isCallActivityVisible = false
+            CallBubbleOverlay.onUserLeftToHome()
             CallBubbleOverlay.showFromCallActivityExit(this)
             MyInCallService.getInstance()?.onActivityLeftDuringCall("CallActivity.onUserLeaveHint", ownSessionId)
         }
@@ -2376,6 +2378,7 @@ class CallActivity : ComponentActivity() {
 
     override fun onBackPressed() {
         if (hasLiveCall() && !isFinishingCallUi && !isEndCallRequested) {
+            CallBubbleOverlay.onUserLeftToHome()
             backgroundCallUiDuringActiveCall("back_press")
         } else {
             finishCallUiAfterCall("back_press")

@@ -24,15 +24,21 @@ class PhoneRecentsCardTest {
     }
 
     @Test
-    fun leavingForHomeOrBackRestoresTheBubbleButPausingForOverviewDoesNot() {
-        assertTrue(clearsRecentsOnCallUiExit("CallActivity.onUserLeaveHint"))
-        assertTrue(clearsRecentsOnCallUiExit("CallActivity.dispatcher_back"))
-        assertTrue(clearsRecentsOnCallUiExit("CallActivity.back_press"))
-        assertTrue(clearsRecentsOnCallUiExit("MainActivity.onUserLeaveHint"))
-        assertTrue(clearsRecentsOnCallUiExit("MainActivity.onBackPressed"))
-        assertFalse(clearsRecentsOnCallUiExit("CallActivity.onPause"))
-        assertFalse(clearsRecentsOnCallUiExit("CallActivity.onStop"))
-        assertFalse(clearsRecentsOnCallUiExit("CallActivity.onDestroy"))
+    fun homeAndBackClearRecentsBeforeTheFirstBubbleAttempt() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val screen = File(folder, "CallScreen.kt").readText()
+        val home = screen.substringAfter("override fun onUserLeaveHint()").substringBefore("override fun onStop()")
+        val clear = "CallBubbleOverlay.onUserLeftToHome()"
+        assertTrue(home.indexOf(clear) in 0 until home.indexOf("CallBubbleOverlay.showFromCallActivityExit"))
+        for (back in listOf("dispatcher_back", "back_press")) {
+            val beforeBack = screen.substringBefore("backgroundCallUiDuringActiveCall(\"$back\")")
+            assertTrue(beforeBack.trimEnd().endsWith(clear))
+        }
+        val stop = screen.substringAfter("override fun onStop()").substringBefore("override fun onBackPressed()")
+        assertFalse(stop.contains(clear))
+        val service = File(folder, "MyInCallService.kt").readText()
+        val exit = service.substringAfter("fun onActivityLeftDuringCall(").substringBefore("ensureServiceExplicitlyStarted(")
+        assertTrue(exit.contains("MainActivity.onUserLeaveHint") && exit.contains(clear))
     }
 
     @Test
