@@ -24,6 +24,18 @@ class PhoneRecentsCardTest {
     }
 
     @Test
+    fun leavingForHomeOrBackRestoresTheBubbleButPausingForOverviewDoesNot() {
+        assertTrue(clearsRecentsOnCallUiExit("CallActivity.onUserLeaveHint"))
+        assertTrue(clearsRecentsOnCallUiExit("CallActivity.dispatcher_back"))
+        assertTrue(clearsRecentsOnCallUiExit("CallActivity.back_press"))
+        assertTrue(clearsRecentsOnCallUiExit("MainActivity.onUserLeaveHint"))
+        assertTrue(clearsRecentsOnCallUiExit("MainActivity.onBackPressed"))
+        assertFalse(clearsRecentsOnCallUiExit("CallActivity.onPause"))
+        assertFalse(clearsRecentsOnCallUiExit("CallActivity.onStop"))
+        assertFalse(clearsRecentsOnCallUiExit("CallActivity.onDestroy"))
+    }
+
+    @Test
     fun oppoProtectionRunsBeforeTaskRemovalAndAlsoBlocksQueuedWindowAttachment() {
         val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
         val bubble = File(folder, "CallBubbleOverlay.kt").readText()

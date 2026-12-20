@@ -210,6 +210,9 @@ object CallBubbleOverlay {
             Log.w(TAG, "close_system_dialogs reason=$reason spareRecentsTask=$spare lastCardSwipePossible=$lastCardPossible pillShowing=${view != null}")
             if (reason == "homekey") {
                 onUserLeftToHome()
+                if (!isCallActivityVisible && !isShowing() && canShowForOngoingCall()) {
+                    MyInCallService.getInstance()?.showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+                }
                 return
             }
             if (reason != "recentapps") return
