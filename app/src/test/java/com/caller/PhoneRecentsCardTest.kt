@@ -15,12 +15,14 @@ class PhoneRecentsCardTest {
     )
 
     @Test
-    fun selectingAnAppAfterRecentsAllowsTheCallBubbleBack() {
-        assertTrue(bubbleAppSelectedAfterRecents("com.example.maps", "com.example.home"))
-        assertFalse(bubbleAppSelectedAfterRecents("com.example.home", "com.example.home"))
-        assertFalse(bubbleAppSelectedAfterRecents("com.android.systemui", "com.example.home"))
-        assertFalse(bubbleAppSelectedAfterRecents("", "com.example.home"))
-        assertFalse(bubbleAppSelectedAfterRecents("com.example.maps", ""))
+    fun recentsAndTaskRemovalDoNotDismissTheOngoingBubble() {
+        val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
+        val bubble = File(folder, "CallBubbleOverlay.kt").readText()
+        assertFalse(bubble.contains("ACTION_CLOSE_SYSTEM_DIALOGS"))
+        val service = File(folder, "MyInCallService.kt").readText()
+        val taskRemoval = service.substringAfter("override fun onTaskRemoved(").substringBefore("override fun onDestroy(")
+        assertFalse(taskRemoval.contains("CallBubbleOverlay.hide("))
+        assertTrue(taskRemoval.contains("showCallBubbleIfNeeded("))
     }
 
     @Test
