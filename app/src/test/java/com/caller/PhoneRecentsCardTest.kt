@@ -15,6 +15,14 @@ class PhoneRecentsCardTest {
     )
 
     @Test
+    fun returningToTheKeypadOrMessagesReleasesOnlyAnOngoingHiddenCall() {
+        assertTrue(restoreBubbleOnFocus(100L, callVisible = false, ongoing = true))
+        assertFalse(restoreBubbleOnFocus(100L, callVisible = true, ongoing = true))
+        assertFalse(restoreBubbleOnFocus(100L, callVisible = false, ongoing = false))
+        assertFalse(restoreBubbleOnFocus(0L, callVisible = false, ongoing = true))
+    }
+
+    @Test
     fun selectingAnAppAfterRecentsAllowsTheCallBubbleBack() {
         assertTrue(bubbleAppSelectedAfterRecents("com.example.maps", "com.example.home"))
         assertFalse(bubbleAppSelectedAfterRecents("com.example.home", "com.example.home"))

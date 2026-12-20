@@ -1352,7 +1352,10 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // The phone app's one Recents card is the main screen's while it is the one in front.
-        if (hasFocus) showPhoneRecentsCard(this, PhoneScreen.MAIN)
+        if (hasFocus) {
+            showPhoneRecentsCard(this, PhoneScreen.MAIN)
+            CallBubbleOverlay.onNonCallWindowFocused()
+        }
     }
 
     override fun onResume() {

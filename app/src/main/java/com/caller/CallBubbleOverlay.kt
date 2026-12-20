@@ -182,6 +182,14 @@ object CallBubbleOverlay {
         recentsOpenedAtMs = 0L
     }
 
+    fun onNonCallWindowFocused() {
+        val service = MyInCallService.getInstance() ?: return
+        if (!restoreBubbleOnFocus(recentsOpenedAtMs, isCallActivityVisible, service.isOngoingCallForBubble())) return
+        recentsOpenedAtMs = 0L
+        Log.w(TAG, "recents_exit: non-call window focused")
+        service.showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+    }
+
     fun canRestoreOutsideRecents(context: Context, launcher: () -> String): Boolean {
         val opened = recentsOpenedAtMs
         if (opened == 0L || !lastCardSwipePossible(context)) return true
@@ -687,3 +695,6 @@ object CallBubbleOverlay {
 
 internal fun bubbleAppSelectedAfterRecents(foreground: String, launcher: String): Boolean =
     foreground.isNotBlank() && launcher.isNotBlank() && foreground != launcher && foreground != "com.android.systemui"
+
+internal fun restoreBubbleOnFocus(recentsOpenedAt: Long, callVisible: Boolean, ongoing: Boolean): Boolean =
+    recentsOpenedAt != 0L && !callVisible && ongoing

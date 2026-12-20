@@ -272,6 +272,11 @@ class MessagingActivity : ComponentActivity() {
         validateRoleAndSyncState(triggerAutoPromptIfLost = true)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) CallBubbleOverlay.onNonCallWindowFocused()
+    }
+
     override fun onResume() {
         super.onResume()
         validateRoleAndSyncState(triggerAutoPromptIfLost = true)
