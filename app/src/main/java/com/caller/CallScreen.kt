@@ -2336,6 +2336,9 @@ class CallActivity : ComponentActivity() {
 
     override fun onPause() {
         CallBubbleOverlay.isCallActivityVisible = false
+        if (!isFinishing && !isFinishingCallUi && !isEndCallRequested && hasLiveCall()) {
+            MyInCallService.getInstance()?.showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+        }
         logCall("InCallActivity.onPause hasActiveCall=${hasLiveCall()}")
         logCallActivityLifecycle("onPause")
         super.onPause()

@@ -2399,6 +2399,25 @@ class MyInCallService : InCallService() {
                 return super.onUnbind(intent)
             }
 
+            private var lastCardSwipeAt = 0L
+            private val restoreAfterCardSwipe = object : Runnable {
+                override fun run() {
+                    val phoneTaskRemains = runCatching {
+                        getSystemService(android.app.ActivityManager::class.java).appTasks.any {
+                            hiddenFromRecents(it.taskInfo.baseIntent.component?.className.orEmpty(), PhoneScreen.CALL) != null
+                        }
+                    }.getOrDefault(true)
+                    if (isOngoingCallForBubble() && waitForPhoneTaskRemoval(phoneTaskRemains, SystemClock.elapsedRealtime() - lastCardSwipeAt)) {
+                        bgHandler.postDelayed(this, 250L)
+                        return
+                    }
+                    CallBubbleOverlay.finishSwipeRecovery()
+                    if (isOngoingCallForBubble() && !CallBubbleOverlay.isCallActivityVisible && isDisplayInteractive()) {
+                        showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+                    }
+                }
+            }
+
             override fun onTaskRemoved(rootIntent: Intent?) {
                 super.onTaskRemoved(rootIntent)
                 val liveCalls = getLiveCalls()
@@ -2413,7 +2432,11 @@ class MyInCallService : InCallService() {
                 if (removedTaskHeldCard(removedBase, phoneRecentsFront)) {
                     // The phone app's one card stands for both its screens: swiped away, the hidden one goes with it.
                     if (hiddenFromRecents(removedBase, PhoneScreen.CALL) != null) {
+                        CallBubbleOverlay.onPhoneCardSwiped(this)
                         removePhoneTasks(this)
+                        lastCardSwipeAt = SystemClock.elapsedRealtime()
+                        bgHandler.removeCallbacks(restoreAfterCardSwipe)
+                        bgHandler.postDelayed(restoreAfterCardSwipe, 250L)
                     }
 
                     // Task was swiped from Recents: immediately clear activity-visible gate so the overlay
@@ -5740,3 +5763,7 @@ internal object RecentsBackgroundSync {
         return storage.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 }
+
+
+internal fun waitForPhoneTaskRemoval(phoneTaskRemains: Boolean, elapsedMs: Long): Boolean =
+    phoneTaskRemains && elapsedMs < 1500L

@@ -102,6 +102,7 @@ object CallBubbleOverlay {
     /** Called only when Telecom reports a new call to the in-call service. */
     fun allowForNewOngoingCall() {
         terminationSuppression.value = false
+        finishSwipeRecovery()
     }
 
     fun isOngoingCallUiActionAllowed(): Boolean {
@@ -130,6 +131,19 @@ object CallBubbleOverlay {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
 
     fun canShow(context: Context): Boolean = canDrawOverlays(context)
+
+    private var swipeRecoveryPending = false
+
+    fun onPhoneCardSwiped(service: MyInCallService) {
+        if (!Build.MANUFACTURER.equals("OPPO", true) && !Build.BRAND.equals("OPPO", true)) return
+        swipeRecoveryPending = true
+        hide(service)
+        Log.w(TAG, "call_card_swiped: bubble detached")
+    }
+
+    fun finishSwipeRecovery() {
+        swipeRecoveryPending = false
+    }
 
     private fun resolveOverlayWindowContext(fallbackContext: Context): Context {
         // On Xiaomi MIUI/HyperOS (Redmi 13C), attaching the overlay via the active foreground
@@ -345,7 +359,7 @@ object CallBubbleOverlay {
         }
         handler.post {
             if (isCallActivityVisible) return@post
-            if (!canShowForOngoingCall()) return@post
+            if (!canShowForOngoingCall() || swipeRecoveryPending) return@post
 
             val overlayContext = resolveOverlayWindowContext(context)
             val appContext = context.applicationContext

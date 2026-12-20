@@ -15,14 +15,28 @@ class PhoneRecentsCardTest {
     )
 
     @Test
-    fun recentsAndTaskRemovalDoNotDismissTheOngoingBubble() {
+    fun openingRecentsLeavesTheBubbleAndOnlyRemovingThePhoneCardTriggersRecovery() {
         val folder = listOf("src/main/java/com/caller", "app/src/main/java/com/caller").map(::File).first { it.exists() }
         val bubble = File(folder, "CallBubbleOverlay.kt").readText()
         assertFalse(bubble.contains("ACTION_CLOSE_SYSTEM_DIALOGS"))
+        val screen = File(folder, "CallScreen.kt").readText()
+        val pause = screen.substringAfter("override fun onPause()").substringBefore("super.onPause()")
+        assertTrue(pause.contains("showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)"))
         val service = File(folder, "MyInCallService.kt").readText()
         val taskRemoval = service.substringAfter("override fun onTaskRemoved(").substringBefore("override fun onDestroy(")
         assertFalse(taskRemoval.contains("CallBubbleOverlay.hide("))
+        val phoneCard = taskRemoval.substringAfter("if (removedTaskHeldCard(removedBase, phoneRecentsFront)) {")
+            .substringAfter("if (hiddenFromRecents(removedBase, PhoneScreen.CALL) != null) {").substringBefore("}")
+        assertTrue(phoneCard.contains("CallBubbleOverlay.onPhoneCardSwiped(this)"))
+        assertTrue(phoneCard.contains("postDelayed(restoreAfterCardSwipe"))
         assertTrue(taskRemoval.contains("showCallBubbleIfNeeded("))
+    }
+
+    @Test
+    fun restoreAfterSwipeWaitsOnlyWhileTheRemovedTaskIsStillListed() {
+        assertTrue(waitForPhoneTaskRemoval(true, 250))
+        assertFalse(waitForPhoneTaskRemoval(false, 250))
+        assertFalse(waitForPhoneTaskRemoval(true, 1500))
     }
 
     @Test
