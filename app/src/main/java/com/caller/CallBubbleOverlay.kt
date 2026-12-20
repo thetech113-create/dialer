@@ -42,7 +42,7 @@ object CallBubbleOverlay {
      * starts. The call screen coming up again does not clear it: it can resume in the middle of the swipe-up gesture
      * (2026-11-29 19:11:55), and the pill was then put back while Recents was open, so the swipe killed the app.
      */
-    @Volatile private var recentsOpenedSinceCallUi = false
+    @Volatile private var recentsOpenedAtMs = 0L
 
     @Volatile
     var isCallActivityVisible: Boolean = false
@@ -109,7 +109,7 @@ object CallBubbleOverlay {
     /** Called only when Telecom reports a new call to the in-call service. */
     fun allowForNewOngoingCall() {
         terminationSuppression.value = false
-        recentsOpenedSinceCallUi = false
+        recentsOpenedAtMs = 0L
     }
 
     fun isOngoingCallUiActionAllowed(): Boolean {
@@ -177,8 +177,21 @@ object CallBubbleOverlay {
      * Overview), so it clears the Recents suppression before the pill is created.
      */
     fun onUserLeftToHome() {
-        Log.w(TAG, "user_left_to_home: Recents suppression cleared (was=$recentsOpenedSinceCallUi)")
-        recentsOpenedSinceCallUi = false
+        Log.w(TAG, "user_left_to_home: Recents suppression cleared (since=$recentsOpenedAtMs)")
+        recentsOpenedAtMs = 0L
+    }
+
+    fun canRestoreOutsideRecents(context: Context, launcher: () -> String): Boolean {
+        val opened = recentsOpenedAtMs
+        if (opened == 0L || !lastCardSwipePossible(context)) return true
+        val home = launcher()
+        if (home.isBlank()) return false
+        // Only a resume after the gesture can establish that the user selected an app.
+        val lookback = (System.currentTimeMillis() - opened).coerceIn(0L, 30_000L)
+        val foreground = readForeground(context, home, lookback).pkg
+        if (!bubbleAppSelectedAfterRecents(foreground, home)) return false
+        recentsOpenedAtMs = 0L
+        return true
     }
 
     private var recentsWatcherRegistered = false
@@ -194,8 +207,12 @@ object CallBubbleOverlay {
             val spare = hasSpareRecentsTask(ctx)
             val lastCardPossible = lastCardSwipePossible(ctx)
             Log.w(TAG, "close_system_dialogs reason=$reason spareRecentsTask=$spare lastCardSwipePossible=$lastCardPossible pillShowing=${view != null}")
+            if (reason == "homekey") {
+                onUserLeftToHome()
+                return
+            }
             if (reason != "recentapps") return
-            recentsOpenedSinceCallUi = true
+            recentsOpenedAtMs = System.currentTimeMillis()
             if (lastCardPossible) hide(ctx)
         }
     }
@@ -429,7 +446,7 @@ object CallBubbleOverlay {
             Log.w(TAG, "skip: overlay permission missing")
             return
         }
-        if (recentsOpenedSinceCallUi && lastCardSwipePossible(context)) {
+        if (recentsOpenedAtMs != 0L && lastCardSwipePossible(context)) {
             Log.w(TAG, "skip: Recents was opened since the call screen and a last-card swipe is still possible")
             return
         }
@@ -663,3 +680,7 @@ object CallBubbleOverlay {
         }
     }
 }
+
+
+internal fun bubbleAppSelectedAfterRecents(foreground: String, launcher: String): Boolean =
+    foreground.isNotBlank() && launcher.isNotBlank() && foreground != launcher && foreground != "com.android.systemui"

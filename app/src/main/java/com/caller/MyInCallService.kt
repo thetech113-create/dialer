@@ -1874,6 +1874,15 @@ class MyInCallService : InCallService() {
 
                     try {
                         val currentState = getCurrentCallStateFromSync()
+                        if (currentState.isInCall && currentState.primaryState in setOf("ACTIVE", "HOLDING", "CONFERENCE", "DIALING") &&
+                            !CallBubbleOverlay.isCallActivityVisible && !isCallScreenStartedForCurrentCall() &&
+                            !CallBubbleOverlay.isShowing() && isOngoingCallForBubble() && isDisplayInteractive() &&
+                            getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false &&
+                            CallBubbleOverlay.canShow(this@MyInCallService) &&
+                            CallBubbleOverlay.canRestoreOutsideRecents(this@MyInCallService, ::getDefaultLauncherPackage)
+                        ) {
+                            showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+                        }
                         if (currentState.isInCall && currentState.primaryNumber.isNotEmpty()) {
                             val notificationStateKey = buildNotificationStateKey(currentState)
                             val notificationManager = getSystemService(NotificationManager::class.java)
