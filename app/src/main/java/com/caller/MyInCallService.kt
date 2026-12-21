@@ -382,6 +382,7 @@ class MyInCallService : InCallService() {
             // Incoming-call ringtone, played via the system ringtone player (android.media.Ringtone).
             private var incomingRingtone: android.media.Ringtone? = null
             private val SYSTEM_RINGTONE_VERIFY_DELAY_MS = 700L
+            private var nameRingtonePlaying = false
             private var activeIncomingRingtoneKey: String? = null
             private var incomingRingtoneSilencedForCurrentCall = false
             private var screenStateReceiver: BroadcastReceiver? = null
@@ -2166,7 +2167,7 @@ class MyInCallService : InCallService() {
                 }
             }
 
-            private fun getCustomRingtoneUriForNumber(safeContext: Context, phoneNumber: String): Uri? {
+            private fun getContactRingtone(safeContext: Context, phoneNumber: String): Pair<Uri?, String?>? {
                 if (phoneNumber.isBlank()) return null
                 return try {
                     val lookupUri = Uri.withAppendedPath(
@@ -2175,16 +2176,14 @@ class MyInCallService : InCallService() {
                     )
                     safeContext.contentResolver.query(
                         lookupUri,
-                        arrayOf(ContactsContract.PhoneLookup.CUSTOM_RINGTONE),
+                        arrayOf(ContactsContract.PhoneLookup.CUSTOM_RINGTONE, ContactsContract.PhoneLookup.DISPLAY_NAME),
                         null,
                         null,
                         null
                     )?.use { cursor ->
                         if (cursor.moveToFirst()) {
                             val customRingtoneStr = cursor.getString(0)
-                            if (!customRingtoneStr.isNullOrBlank()) {
-                                Uri.parse(customRingtoneStr)
-                            } else null
+                            customRingtoneStr?.takeIf { it.isNotBlank() }?.let(Uri::parse) to cursor.getString(1)
                         } else null
                     }
                 } catch (e: Exception) {
@@ -2214,7 +2213,7 @@ class MyInCallService : InCallService() {
                     Log.e("CMF_RINGTONE_DEBUG", "BLOCKED: user_silenced")
                     return
                 }
-                if (incomingRingtone != null) {
+                if (incomingRingtone != null || nameRingtonePlaying) {
                     Log.e("CMF_RINGTONE_DEBUG", "BLOCKED: already_playing")
                     return
                 }
@@ -2263,7 +2262,14 @@ class MyInCallService : InCallService() {
                 }
 
                 val safeContext = getSafeRingtoneContext()
-                val customRingtoneUri = getCustomRingtoneUriForNumber(safeContext, phoneNumber)
+                val contact = getContactRingtone(safeContext, phoneNumber)
+                val name = ringtoneName(CallerAnnouncementManager.isNameRingtoneEnabled(this), contact?.second)
+                if (name != null) {
+                    nameRingtonePlaying = true
+                    CallerAnnouncementManager.startNameRingtone(this, name)
+                    return
+                }
+                val customRingtoneUri = contact?.first
                 val defaultRingtoneUri = runCatching {
                     RingtoneManager.getActualDefaultRingtoneUri(safeContext, RingtoneManager.TYPE_RINGTONE)
                 }.getOrNull()
@@ -2362,6 +2368,7 @@ class MyInCallService : InCallService() {
                 resetCurrentCall: Boolean = false,
                 markSilenced: Boolean = false
             ) {
+                nameRingtonePlaying = false
                 CallerAnnouncementManager.stop()
                 if (markSilenced && activeIncomingRingtoneKey != null) {
                     incomingRingtoneSilencedForCurrentCall = true

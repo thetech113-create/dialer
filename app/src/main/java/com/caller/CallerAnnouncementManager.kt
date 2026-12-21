@@ -173,10 +173,16 @@ object CallerAnnouncementManager {
             .build()
     }
 
+    @Volatile private var nameNote = -1
+
     private val repeatRunnable = object : Runnable {
         override fun run() {
             val ctx = appContextRef ?: return
             val text = pendingTextToSpeak ?: return
+            if (!shouldKeepAnnouncing && nameNote in 1..2) {
+                speakInternal(ctx, text, forceAudiblePreview = true)
+                return
+            }
             if (!shouldKeepAnnouncing || !isDeviceStillRinging(ctx)) {
                 stop()
                 return
@@ -240,6 +246,16 @@ object CallerAnnouncementManager {
         return DirectBootCallManager.getDirectBootContext(safeAppContext(context))
     }
 
+    fun isNameRingtoneEnabled(context: Context): Boolean =
+        prefsContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("voice_only_name_ringtone", false)
+
+    fun setNameRingtoneEnabled(context: Context, enabled: Boolean) {
+        prefsContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean("voice_only_name_ringtone", enabled).apply()
+        stop()
+    }
+
     fun isEnabled(context: Context): Boolean {
         val prefs = prefsContext(context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_ENABLED, true)
@@ -298,8 +314,10 @@ object CallerAnnouncementManager {
                                 "id=$utteranceId keepAnnouncing=$shouldKeepAnnouncing"
                             )
                             mainHandler.removeCallbacks(repeatRunnable)
-                            if (shouldKeepAnnouncing && isDeviceStillRinging(appCtx)) {
-                                mainHandler.postDelayed(repeatRunnable, REPEAT_DELAY_MS)
+                            val preview = !shouldKeepAnnouncing && nameNote in 1..2
+                            if (preview || (shouldKeepAnnouncing && isDeviceStillRinging(appCtx))) {
+                                val pause = if (nameNote > 0) namePause(nameNote - 1) else REPEAT_DELAY_MS
+                                mainHandler.postDelayed(repeatRunnable, pause)
                             }
                         }
 
@@ -655,7 +673,7 @@ object CallerAnnouncementManager {
         contactName: String? = null
     ) {
         val appCtx = safeAppContext(context)
-        if (!isEnabled(appCtx)) {
+        if (isNameRingtoneEnabled(appCtx) || !isEnabled(appCtx)) {
             UltraForensicLogger.info(FORENSIC_COMP, "SKIP_DISABLED", "Caller announcement is disabled in prefs")
             return
         }
@@ -699,6 +717,7 @@ object CallerAnnouncementManager {
         pendingTextToSpeak = text
         shouldKeepAnnouncing = false
         mainHandler.removeCallbacks(repeatRunnable)
+        nameNote = -1
         assistantSpeech = true
         if (isTtsInitialized && tts != null) speakInternal(appCtx, text, forceAudiblePreview = true) else init(appCtx)
     }
@@ -712,7 +731,9 @@ object CallerAnnouncementManager {
     fun testAnnouncementPreview(context: Context, spokenAlias: String, asContactName: Boolean = false) {
         val typed = spokenAlias.trim().ifBlank { "Amma" }
         val cleaned = if (asContactName && isIndianNamesEnabled(context)) indianNameForEnglishVoice(typed) else typed
-        val text = buildIncomingCallAnnouncementPhrase(cleaned)
+        if (shouldKeepAnnouncing) return
+        nameNote = if (isNameRingtoneEnabled(context)) 0 else -1
+        val text = if (nameNote >= 0) cleaned else buildIncomingCallAnnouncementPhrase(cleaned)
         val appCtx = safeAppContext(context)
         appContextRef = appCtx
         pendingTextToSpeak = text
@@ -730,13 +751,17 @@ object CallerAnnouncementManager {
         }
     }
 
-    @JvmOverloads
-    fun announce(context: Context, nameOrAlias: String, repeatWhileRinging: Boolean = true) {
+    fun startNameRingtone(context: Context, savedName: String) {
+        val name = if (isIndianNamesEnabled(context)) indianNameForEnglishVoice(savedName) else savedName
+        announce(context, name, repeatWhileRinging = true, nameOnly = true)
+    }
+
+    private fun announce(context: Context, nameOrAlias: String, repeatWhileRinging: Boolean, nameOnly: Boolean = false) {
         val appCtx = safeAppContext(context)
         appContextRef = appCtx
         registerCallReceiverIfNeeded(appCtx)
 
-        if (!isEnabled(appCtx)) return
+        if (!nameOnly && !isEnabled(appCtx)) return
 
         val cleaned = nameOrAlias.trim()
         if (cleaned.isEmpty()) return
@@ -750,7 +775,7 @@ object CallerAnnouncementManager {
             return
         }
 
-        val fullText = buildIncomingCallAnnouncementPhrase(cleaned)
+        val fullText = if (nameOnly) cleaned else buildIncomingCallAnnouncementPhrase(cleaned)
         val nowElapsed = SystemClock.elapsedRealtime()
 
         // CRITICAL FIX: Prevent rapid duplicate CALL_STATE_UPDATED / Compose recompositions
@@ -768,7 +793,10 @@ object CallerAnnouncementManager {
             return
         }
 
+        nameNote = if (nameOnly) 0 else -1
+        mainHandler.removeCallbacks(repeatRunnable)
         mainHandler.post {
+            if (pendingTextToSpeak != fullText) return@post
             if (!isTtsInitialized || tts == null) {
                 UltraForensicLogger.info(FORENSIC_COMP, "QUEUE_PENDING_INIT", "text=${maskP2PDisplayValueForLog(fullText)}")
                 init(appCtx)
@@ -786,8 +814,10 @@ object CallerAnnouncementManager {
         lastSpeakDispatchElapsedMs = SystemClock.elapsedRealtime()
 
         requestAudioFocusWithDucking(context)
-        engine.setPitch(1.0f)
-        engine.setSpeechRate(1.0f)
+        val note = nameNote
+        engine.setPitch(if (note >= 0) namePitch(note) else 1f)
+        engine.setSpeechRate(if (note >= 0) 0.88f else 1f)
+        if (note >= 0) nameNote = note + 1
 
         val targetAttributes = when {
             assistantSpeech -> assistantAudioAttributes
@@ -912,6 +942,7 @@ object CallerAnnouncementManager {
     }
 
     fun stop() {
+        nameNote = -1
         shouldKeepAnnouncing = false
         assistantSpeech = false
         pendingTextToSpeak = null
@@ -1008,6 +1039,7 @@ fun CallerAnnouncementSettingsCard(
     contacts: List<Contact> = emptyList()
 ) {
     val context = LocalContext.current
+    var nameRingtone by remember { mutableStateOf(CallerAnnouncementManager.isNameRingtoneEnabled(context)) }
     var announcementsEnabled by remember {
         mutableStateOf(CallerAnnouncementManager.isEnabled(context))
     }
@@ -1036,6 +1068,15 @@ fun CallerAnnouncementSettingsCard(
     val palette = oneUiColors()
     SettingsGroup {
         SettingsSwitchRow(
+            "Voice-only name ringtone",
+            "Repeat the saved name with changing pitch instead of music. Unsaved numbers use your usual ringtone.",
+            nameRingtone
+        ) { enabled ->
+            nameRingtone = enabled
+            CallerAnnouncementManager.setNameRingtoneEnabled(context, enabled)
+        }
+        if (!nameRingtone) SettingsDivider()
+        if (!nameRingtone) SettingsSwitchRow(
             "Say who is calling",
             if (announcementsEnabled) "Says \"Incoming call from [name]\" while the phone rings" else "Off: only your ringtone plays",
             announcementsEnabled
@@ -1045,7 +1086,7 @@ fun CallerAnnouncementSettingsCard(
         }
     }
 
-    if (announcementsEnabled) {
+    if (announcementsEnabled || nameRingtone) {
         // Every contact name is said the Indian way by the English voice; contacts stay saved as they are.
         var indianNames by remember { mutableStateOf(CallerAnnouncementManager.isIndianNamesEnabled(context)) }
         var tryName by remember { mutableStateOf("Hamsa") }
@@ -1078,7 +1119,7 @@ fun CallerAnnouncementSettingsCard(
             }
         }
 
-        SettingsGroup("Names for contacts") {
+        if (!nameRingtone) SettingsGroup("Names for contacts") {
             SettingsNavRow(
                 "Add a name",
                 "Say \"Amma\" instead of the saved name, for a contact you choose",
