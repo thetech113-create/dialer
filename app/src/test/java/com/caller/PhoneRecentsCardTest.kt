@@ -8,6 +8,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneRecentsCardTest {
+    @Test
+    fun outsideTouchGuardOnlyRestoresAnOngoingBackgroundCall() {
+        val guard = RecentsTouchGuard()
+        assertFalse(guard.begin(false))
+        assertFalse(guard.detached)
+        assertTrue(guard.begin(true))
+        assertTrue(guard.detached)
+        assertFalse(guard.begin(true))
+        assertTrue(guard.finish(fullScreen = false, ongoing = true))
+        assertFalse(guard.detached)
+        assertFalse(guard.finish(fullScreen = false, ongoing = true))
+        assertTrue(guard.begin(true))
+        assertFalse(guard.finish(fullScreen = true, ongoing = true))
+        assertTrue(guard.begin(true))
+        assertFalse(guard.finish(fullScreen = false, ongoing = false))
+        assertTrue(guard.begin(true))
+        guard.reset()
+        assertFalse(guard.finish(fullScreen = false, ongoing = true))
+    }
+
+    @Test
+    fun touchGuardKeepsOnePhoneCardForEitherForegroundScreen() {
+        for (front in listOf(PhoneScreen.MAIN, PhoneScreen.CALL)) {
+            assertEquals(1, listOf("com.caller.MainActivity", "com.caller.CallActivity")
+                .count { hiddenFromRecents(it, front) == false })
+        }
+    }
+
     private val phoneTasks = listOf(
         CallActivity::class.java.name,
         MainActivity::class.java.name,

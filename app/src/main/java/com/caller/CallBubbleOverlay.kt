@@ -37,12 +37,19 @@ object CallBubbleOverlay {
     private var activeFallbackStatus: String = "Dialing..."
     private var receiverRegistered = false
 
-    /**
-     * Set when Recents opens; cleared only when the user is known to have left for Home or with Back, or a new call
-     * starts. The call screen coming up again does not clear it: it can resume in the middle of the swipe-up gesture
-     * (2026-11-29 19:11:55), and the pill was then put back while Recents was open, so the swipe killed the app.
-     */
-    private val needsSwipeGuard = Build.MANUFACTURER.equals("OPPO", true) || Build.BRAND.equals("OPPO", true)
+    private val isOppo = Build.MANUFACTURER.equals("OPPO", true) || Build.BRAND.equals("OPPO", true)
+    // Keep the previous card exclusion policy if registration for Recents gestures failed.
+    private val useTouchGuard get() = isOppo && recentsWatcherRegistered
+    private val needsSwipeGuard get() = isOppo && !useTouchGuard
+    private val touchGuard = RecentsTouchGuard()
+    private val recoveryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recoverAfterTouch = Runnable {
+        Log.w(TAG, "recents_touch: checking call after outside touch, fullScreen=$isCallActivityVisible")
+        if (touchGuard.finish(isCallActivityVisible, canShowForOngoingCall())) {
+            MyInCallService.getInstance()?.showCallBubbleIfNeeded(launchFullScreenWhenOverlayUnavailable = false)
+        }
+    }
+
     @Volatile private var recentsOpenedAtMs = 0L
     private var homeGestureAfterOverview = false
 
@@ -110,6 +117,8 @@ object CallBubbleOverlay {
 
     /** Called only when Telecom reports a new call to the in-call service. */
     fun allowForNewOngoingCall() {
+        recoveryHandler.removeCallbacks(recoverAfterTouch)
+        touchGuard.reset()
         terminationSuppression.value = false
         recentsOpenedAtMs = 0L
         homeGestureAfterOverview = false
@@ -169,11 +178,6 @@ object CallBubbleOverlay {
     fun canDrawOverlays(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
 
-    /**
-     * With a single Recents card the pill is still allowed, because it hides itself the moment Recents
-     * opens (see recentsReceiver), which always happens before a swipe. After any task removal it hides
-     * while a last-card swipe is still possible (lastCardSwipePossible) and returns once none is left.
-     */
     fun canShow(context: Context): Boolean = canDrawOverlays(context)
 
     /**
@@ -252,11 +256,11 @@ object CallBubbleOverlay {
         }, 500L)
     }
 
-    private var recentsWatcherRegistered = false
+    @Volatile private var recentsWatcherRegistered = false
 
     /**
      * The system broadcasts ACTION_CLOSE_SYSTEM_DIALOGS with reason "recentapps" when Recents opens.
-     * Without a spare Recents card, ColorOS Athena would kill us on the next swipe while the pill exists.
+     * Arm the outside-touch guard so the bubble can stay visible until the next possible card swipe.
      */
     private val recentsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -291,7 +295,7 @@ object CallBubbleOverlay {
 
     /** Keeps watching for the whole process lifetime; it only reacts while a pill exists or is about to. */
     fun watchRecents(context: Context) {
-        if (!needsSwipeGuard || recentsWatcherRegistered) return
+        if (!isOppo || recentsWatcherRegistered) return
         runCatching {
             @Suppress("DEPRECATION")
             val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
@@ -512,7 +516,7 @@ object CallBubbleOverlay {
         onOpen: () -> Unit,
         onHangUp: () -> Unit
     ) {
-        if (isCallActivityVisible) return
+        if (isCallActivityVisible || touchGuard.detached) return
         if (!canShowForOngoingCall()) return
         if (!canShow(context)) {
             Log.w(TAG, "skip: overlay permission missing")
@@ -524,7 +528,7 @@ object CallBubbleOverlay {
         }
 
         handler.post {
-            if (isCallActivityVisible) return@post
+            if (isCallActivityVisible || touchGuard.detached) return@post
             if (!canShowForOngoingCall() || (recentsOpenedAtMs != 0L && lastCardSwipePossible(context))) return@post
 
             val overlayContext = resolveOverlayWindowContext(context)
@@ -663,6 +667,7 @@ object CallBubbleOverlay {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
+                if (useTouchGuard) flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 y = UnifiedUiSystem.getBubbleDefaultTopYPx(appContext, wm)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -678,6 +683,16 @@ object CallBubbleOverlay {
             var dragged = false
 
             root.setOnTouchListener { v, event ->
+                // Android sends only the initial outside down. It cannot distinguish a tap from a swipe.
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    if (useTouchGuard && view === v && touchGuard.begin(recentsOpenedAtMs != 0L)) {
+                        recentsOpenedAtMs = 0L
+                        Log.w(TAG, "recents_touch: outside touch, detaching before possible swipe")
+                        hide(appContext)
+                        recoveryHandler.postDelayed(recoverAfterTouch, 1500L)
+                    }
+                    return@setOnTouchListener false
+                }
                 val wasCollapsed = !isExpanded
                 expandBubble()
                 when (event.actionMasked) {
@@ -778,3 +793,22 @@ internal fun resumedHomeAfterOverview(reading: ForegroundReading, launcher: Stri
 
 internal fun isPairedOverviewExit(secondGesture: Boolean, gapMs: Long): Boolean =
     secondGesture && gapMs in 1L..250L
+
+internal class RecentsTouchGuard {
+    @Volatile var detached = false
+        private set
+
+    fun begin(overviewSignalled: Boolean): Boolean {
+        if (!overviewSignalled || detached) return false
+        detached = true
+        return true
+    }
+
+    fun finish(fullScreen: Boolean, ongoing: Boolean): Boolean {
+        val restore = detached && !fullScreen && ongoing
+        reset()
+        return restore
+    }
+
+    fun reset() { detached = false }
+}
