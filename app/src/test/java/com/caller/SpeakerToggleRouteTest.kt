@@ -152,57 +152,58 @@ class SpeakerKeeperTest {
     @Test
     fun speakerModeSkipsSensorRegistrationAndClearsTheTouchGuard() {
         val screen = listOf("src/main", "app/src/main").map { File(it, "java/com/caller/CallScreen.kt") }.first { it.exists() }.readText()
-        val controller = screen.substringAfter("DisposableEffect(context, shouldEnableProximity, callState.isSpeakerOn) {")
+        val controller = screen.substringAfter("DisposableEffect(context, lifecycle, proximityMode) {")
         val beforeSensor = controller.substringBefore("val sensorManager")
-        assertTrue(beforeSensor.trimStart().startsWith("if (callState.isSpeakerOn)"))
+        assertTrue(beforeSensor.trimStart().startsWith("if (proximityMode == CallProximityMode.OFF)"))
         assertTrue(beforeSensor.contains("suppressTouchesUntilMs = 0L"))
         assertTrue(beforeSensor.contains("return@DisposableEffect onDispose"))
     }
 
+    private val active = CallState(isInCall = true, primaryState = "ACTIVE")
+    private fun mode(call: CallState, ending: Boolean = false) =
+        callProximityMode("CPH2827", call, ending, connected = true)
+
     @Test
-    fun replayOnlySessionsRestartOnceAndAcceptLiveCoverAndUncover() {
-        for (ageUs in listOf(3_368_531L, 11_796_348L, 4_302_998L)) {
-            val gate = ProximityStartupGate("CPH2827", false)
-            val recovery = ProximityRecovery()
-            val start = 20_000_000_000L
-            val stale = gate.acceptSample(true, 12L, start - ageUs * 1000, start)
-            assertEquals(null, stale)
-            assertTrue(recovery.observe(stale))
-            assertFalse(recovery.observe(stale))
-            assertTrue(recovery.beginRestart())
-            assertFalse(recovery.beginRestart())
-            assertTrue(recovery.canRegister())
-            assertFalse(recovery.acceptsCallbacks())
-            recovery.listening()
-            assertTrue(recovery.acceptsCallbacks())
-            assertFalse(recovery.canRegister())
-            assertFalse(recovery.observe(stale))
-            val retry = start + 600_000_000L
-            assertEquals(false, gate.acceptSample(false, 8L, retry + 1000, retry))
-            assertEquals(true, gate.acceptSample(true, 500L, retry + 400_000_000L, retry))
-            assertEquals(false, gate.acceptSample(false, 900L, retry + 800_000_000L, retry))
+    fun oppoDoesNotWaitForAnAppSensorEventToStartEarpieceMonitoring() {
+        // 15:02:39 and 15:02:40 both replayed the 15:02:36 reading. No fresh sample followed.
+        assertEquals(CallProximityMode.PLATFORM, mode(active))
+        assertEquals(CallProximityMode.PLATFORM, mode(active.copy(primaryState = "CONFERENCE")))
+        assertEquals(CallProximityMode.SENSOR, callProximityMode("other", active, false, true))
+        assertEquals(CallProximityMode.OFF, mode(active.copy(isSpeakerOn = true)))
+        for (route in listOf(CallAudioState.ROUTE_SPEAKER, CallAudioState.ROUTE_BLUETOOTH,
+            CallAudioState.ROUTE_WIRED_HEADSET, 0)) {
+            assertEquals(CallProximityMode.OFF, mode(active.copy(currentAudioRoute = route)))
         }
+        assertEquals(CallProximityMode.PLATFORM, mode(active))
     }
 
     @Test
-    fun freshReadingOrDisposalCancelsRecovery() {
-        for (fresh in listOf(true, false)) {
-            val recovery = ProximityRecovery()
-            assertTrue(recovery.observe(null))
-            assertFalse(recovery.observe(fresh))
-            assertFalse(recovery.beginRestart())
-            assertFalse(recovery.observe(null))
+    fun noScreenLockForRingingDialingVideoHoldOrEnd() {
+        assertEquals(CallProximityMode.ANSWER_ONLY, mode(active.copy(primaryState = "RINGING", isRinging = true)))
+        assertEquals(CallProximityMode.OFF, mode(active.copy(primaryState = "DIALING", isDialing = true)))
+        assertEquals(CallProximityMode.OFF, mode(active.copy(isVideoCall = true)))
+        assertEquals(CallProximityMode.OFF, mode(active.copy(primaryState = "HOLDING", isHolding = true)))
+        assertEquals(CallProximityMode.OFF, mode(active.copy(isTerminal = true)))
+        assertEquals(CallProximityMode.OFF, mode(active.copy(isInCall = false)))
+        assertEquals(CallProximityMode.OFF, mode(active, ending = true))
+    }
+
+    @Test
+    fun nativeProximityFollowsTheCallScreenEvenWithoutSensorCallbacks() {
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            override val lifecycle = androidx.lifecycle.LifecycleRegistry.createUnsafe(this)
         }
-        for (alreadyPaused in listOf(true, false)) {
-            val recovery = ProximityRecovery()
-            assertTrue(recovery.observe(null))
-            if (alreadyPaused) assertTrue(recovery.beginRestart())
-            recovery.dispose()
-            assertFalse(recovery.acceptsCallbacks())
-            assertFalse(recovery.beginRestart())
-            assertFalse(recovery.canRegister())
-            assertFalse(recovery.observe(null))
-        }
+        val lifecycle = owner.lifecycle
+        val changes = mutableListOf<Boolean>()
+        lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        val dispose = observeCallProximity(lifecycle) { changes.add(it) }
+        assertEquals(listOf(true), changes)
+        lifecycle.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+        lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        dispose()
+        lifecycle.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+        lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        assertEquals(listOf(true, false, true, false), changes)
     }
 
     @Test

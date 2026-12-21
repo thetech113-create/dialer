@@ -43,6 +43,10 @@ import android.view.TextureView
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.display.DisplayManager
+import android.view.Display
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import android.telecom.CallAudioState
 import android.telecom.InCallService
 import android.telecom.VideoProfile
@@ -173,32 +177,40 @@ internal class ProximityStartupGate(model: String, openedConnected: Boolean) {
     }
 }
 
-// One attempt per listener lifetime. Only the CPH2827 replay filter returns null.
-internal class ProximityRecovery {
-    private enum class State { INITIAL, WAITING, PAUSED, DONE, DISPOSED }
-    private var state = State.INITIAL
+internal enum class CallProximityMode { OFF, ANSWER_ONLY, SENSOR, PLATFORM }
 
-    fun observe(near: Boolean?): Boolean {
-        if (state != State.INITIAL && state != State.WAITING) return false
-        if (near != null) {
-            state = State.DONE
-            return false
+internal fun callProximityMode(
+    model: String, call: CallState, ending: Boolean, connected: Boolean
+): CallProximityMode {
+    if (call.isSpeakerOn) return CallProximityMode.OFF
+    val live = call.isInCall && !call.isTerminal && !ending
+    if (!model.equals("CPH2827", ignoreCase = true)) {
+        return if (live && connected) CallProximityMode.SENSOR else CallProximityMode.ANSWER_ONLY
+    }
+    if (!live || call.currentAudioRoute == CallAudioState.ROUTE_SPEAKER) return CallProximityMode.OFF
+    if (call.isRinging) return CallProximityMode.ANSWER_ONLY
+    // On this phone an active call can deliver only the last dialing sample, even after
+    // re-registration. Let Android monitor the earpiece without an app sensor prerequisite.
+    if (connected && (call.primaryState == "ACTIVE" || call.primaryState == "CONFERENCE") &&
+        !call.isHolding && !call.isVideoCall && call.currentAudioRoute == CallAudioState.ROUTE_EARPIECE) {
+        return CallProximityMode.PLATFORM
+    }
+    return if (call.secondaryState == "RINGING") CallProximityMode.ANSWER_ONLY else CallProximityMode.OFF
+}
+
+internal fun observeCallProximity(lifecycle: Lifecycle, setEnabled: (Boolean) -> Unit): () -> Unit {
+    val observer = LifecycleEventObserver { _, event ->
+        when (event) {
+            Lifecycle.Event.ON_RESUME -> setEnabled(true)
+            Lifecycle.Event.ON_PAUSE -> setEnabled(false)
+            else -> Unit
         }
-        if (state == State.WAITING) return false
-        state = State.WAITING
-        return true
     }
-
-    fun beginRestart(): Boolean {
-        if (state != State.WAITING) return false
-        state = State.PAUSED
-        return true
+    lifecycle.addObserver(observer)
+    return {
+        lifecycle.removeObserver(observer)
+        setEnabled(false)
     }
-
-    fun canRegister(): Boolean = state == State.PAUSED
-    fun listening() { state = State.DONE }
-    fun dispose() { state = State.DISPOSED }
-    fun acceptsCallbacks(): Boolean = state != State.PAUSED && state != State.DISPOSED
 }
 
 private const val CALL_UI_PROXIMITY_FAR_CONFIRMATION_MS = 450L
@@ -2652,11 +2664,9 @@ fun CallingScreen(
     val proximityStartup = remember {
         ProximityStartupGate(Build.MODEL.orEmpty(), isConnectedState && !callState.isSpeakerOn)
     }
-    val shouldEnableProximity = callState.isInCall &&
-        !callState.isTerminal &&
-        !isEnding &&
-        isConnectedState &&
-        !callState.isSpeakerOn
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    val proximityMode = callProximityMode(Build.MODEL.orEmpty(), callState, isEnding, isConnectedState)
+    val shouldEnableProximity = proximityMode == CallProximityMode.SENSOR || proximityMode == CallProximityMode.PLATFORM
 
     LaunchedEffect(suppressTouchesUntilMs) {
         if (suppressTouchesUntilMs <= 0L) {
@@ -2672,22 +2682,18 @@ fun CallingScreen(
         }
     }
 
-    DisposableEffect(context, shouldEnableProximity, callState.isSpeakerOn) {
-        if (callState.isSpeakerOn) {
+    DisposableEffect(context, lifecycle, proximityMode) {
+        if (proximityMode == CallProximityMode.OFF) {
             suppressTouchesUntilMs = 0L
-            traceProximity("sensor_skipped speaker=true")
+            traceProximity("sensor_skipped speaker=${callState.isSpeakerOn} state=${callState.primaryState} route=${callState.currentAudioRoute}")
             return@DisposableEffect onDispose {}
         }
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
-        val proximitySensor = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         val handler = Handler(Looper.getMainLooper())
         var wakeLock: android.os.PowerManager.WakeLock? = null
         var pendingFarConfirmation: Runnable? = null
         val token = System.identityHashCode(handler)
         val host = System.identityHashCode(context)
-        var registeredNs = 0L
-        var sampleCount = 0
 
         fun cancelFarConfirmation(reason: String) {
             pendingFarConfirmation?.let {
@@ -2743,35 +2749,50 @@ fun CallingScreen(
             }
         }
 
-        var listeningSince = SystemClock.elapsedRealtime()
-        val recovery = ProximityRecovery()
-        fun registerSensor(listener: android.hardware.SensorEventListener) {
-            if (proximitySensor == null) return
-            listeningSince = SystemClock.elapsedRealtime()
-            registeredNs = SystemClock.elapsedRealtimeNanos()
-            val registered = sensorManager.registerListener(listener, proximitySensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
-            traceProximity("register host=$host listener=$token ok=$registered enabled=$shouldEnableProximity " +
-                "state=${callState.primaryState} sensor=${proximitySensor.name} range=${proximitySensor.maximumRange} " +
-                "resolution=${proximitySensor.resolution} wakeSensor=${proximitySensor.isWakeUpSensor} " +
-                "registerUs=${(SystemClock.elapsedRealtimeNanos() - registeredNs) / 1000}")
-        }
-
-        fun restartIfStillStale(listener: android.hardware.SensorEventListener) {
-            if (!recovery.beginRestart()) return
-            traceProximity("recovery_pause listener=$token")
-            sensorManager.unregisterListener(listener)
-            handler.postDelayed({
-                if (recovery.canRegister()) {
-                    recovery.listening()
-                    traceProximity("recovery_restart listener=$token")
-                    registerSensor(listener)
+        if (proximityMode == CallProximityMode.PLATFORM) {
+            // Screen transitions only protect against cheek taps. Android alone controls
+            // blanking and waking, including when the app gets no distance callbacks.
+            val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            val displayListener = object : DisplayManager.DisplayListener {
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId != Display.DEFAULT_DISPLAY || wakeLock?.isHeld != true) return
+                    when (displays.getDisplay(displayId)?.state) {
+                        Display.STATE_OFF -> isProximityNear = powerManager.isInteractive
+                        Display.STATE_ON -> {
+                            if (isProximityNear) {
+                                suppressTouchesUntilMs = SystemClock.elapsedRealtime() + CALL_UI_PROXIMITY_TOUCH_GUARD_MS
+                            }
+                            isProximityNear = false
+                        }
+                    }
                 }
-            }, 250L)
+                override fun onDisplayAdded(displayId: Int) = Unit
+                override fun onDisplayRemoved(displayId: Int) = Unit
+            }
+            displays.registerDisplayListener(displayListener, handler)
+            val stop = observeCallProximity(lifecycle) { enabled ->
+                if (enabled) acquireWakeLock("platform_earpiece")
+                else {
+                    releaseWakeLock("platform_inactive", armTouchGuard = false)
+                    isProximityNear = false
+                    suppressTouchesUntilMs = 0L
+                }
+            }
+            return@DisposableEffect onDispose {
+                stop()
+                displays.unregisterDisplayListener(displayListener)
+            }
         }
 
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        val proximitySensor = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_PROXIMITY)
+        val listeningSince = SystemClock.elapsedRealtime()
+        var registeredNs = 0L
+        var sampleCount = 0
+        var disposed = false
         val listener = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(event: android.hardware.SensorEvent) {
-                if (!recovery.acceptsCallbacks() || event.sensor.type != android.hardware.Sensor.TYPE_PROXIMITY) {
+                if (disposed || event.sensor.type != android.hardware.Sensor.TYPE_PROXIMITY) {
                     return
                 }
                 val deliveredNs = SystemClock.elapsedRealtimeNanos()
@@ -2785,10 +2806,6 @@ fun CallingScreen(
                     distance, maxRange, event.accuracy, isRawNear, near == true)
                 traceProximity("sample listener=$token seq=$sampleCount elapsedSinceStartMs=$elapsedMs $details " +
                     "enabled=$shouldEnableProximity held=${wakeLock?.isHeld == true} farPending=${pendingFarConfirmation != null}")
-                if (shouldEnableProximity && recovery.observe(near)) {
-                    traceProximity("recovery_wait listener=$token")
-                    handler.postDelayed({ restartIfStillStale(this) }, 350L)
-                }
                 if (near == null) {
                     traceProximity("ignore_replay listener=$token seq=$sampleCount")
                     return
@@ -2830,10 +2847,17 @@ fun CallingScreen(
             "proximity_runtime_path source=CallingScreen shouldEnable=$shouldEnableProximity sensorPresent=${proximitySensor != null}"
         )
 
-        registerSensor(listener)
+        if (proximitySensor != null) {
+            registeredNs = SystemClock.elapsedRealtimeNanos()
+            val registered = sensorManager.registerListener(listener, proximitySensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            traceProximity("register host=$host listener=$token ok=$registered enabled=$shouldEnableProximity " +
+                "state=${callState.primaryState} sensor=${proximitySensor.name} range=${proximitySensor.maximumRange} " +
+                "resolution=${proximitySensor.resolution} wakeSensor=${proximitySensor.isWakeUpSensor} " +
+                "registerUs=${(SystemClock.elapsedRealtimeNanos() - registeredNs) / 1000}")
+        }
 
         onDispose {
-            recovery.dispose()
+            disposed = true
             handler.removeCallbacksAndMessages(null)
             traceProximity("dispose host=$host listener=$token samples=$sampleCount held=${wakeLock?.isHeld == true}")
             cancelFarConfirmation("dispose")
