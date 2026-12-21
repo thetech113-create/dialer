@@ -160,6 +160,52 @@ class SpeakerKeeperTest {
     }
 
     @Test
+    fun replayOnlySessionsRestartOnceAndAcceptLiveCoverAndUncover() {
+        for (ageUs in listOf(3_368_531L, 11_796_348L, 4_302_998L)) {
+            val gate = ProximityStartupGate("CPH2827", false)
+            val recovery = ProximityRecovery()
+            val start = 20_000_000_000L
+            val stale = gate.acceptSample(true, 12L, start - ageUs * 1000, start)
+            assertEquals(null, stale)
+            assertTrue(recovery.observe(stale))
+            assertFalse(recovery.observe(stale))
+            assertTrue(recovery.beginRestart())
+            assertFalse(recovery.beginRestart())
+            assertTrue(recovery.canRegister())
+            assertFalse(recovery.acceptsCallbacks())
+            recovery.listening()
+            assertTrue(recovery.acceptsCallbacks())
+            assertFalse(recovery.canRegister())
+            assertFalse(recovery.observe(stale))
+            val retry = start + 600_000_000L
+            assertEquals(false, gate.acceptSample(false, 8L, retry + 1000, retry))
+            assertEquals(true, gate.acceptSample(true, 500L, retry + 400_000_000L, retry))
+            assertEquals(false, gate.acceptSample(false, 900L, retry + 800_000_000L, retry))
+        }
+    }
+
+    @Test
+    fun freshReadingOrDisposalCancelsRecovery() {
+        for (fresh in listOf(true, false)) {
+            val recovery = ProximityRecovery()
+            assertTrue(recovery.observe(null))
+            assertFalse(recovery.observe(fresh))
+            assertFalse(recovery.beginRestart())
+            assertFalse(recovery.observe(null))
+        }
+        for (alreadyPaused in listOf(true, false)) {
+            val recovery = ProximityRecovery()
+            assertTrue(recovery.observe(null))
+            if (alreadyPaused) assertTrue(recovery.beginRestart())
+            recovery.dispose()
+            assertFalse(recovery.acceptsCallbacks())
+            assertFalse(recovery.beginRestart())
+            assertFalse(recovery.canRegister())
+            assertFalse(recovery.observe(null))
+        }
+    }
+
+    @Test
     fun dialingSampleReplayedOnConnectCannotBlankTheScreen() {
         val gate = ProximityStartupGate("CPH2827", openedConnected = false)
         val registered = 10_000_000_000L

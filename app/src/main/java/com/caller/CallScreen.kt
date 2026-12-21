@@ -173,6 +173,34 @@ internal class ProximityStartupGate(model: String, openedConnected: Boolean) {
     }
 }
 
+// One attempt per listener lifetime. Only the CPH2827 replay filter returns null.
+internal class ProximityRecovery {
+    private enum class State { INITIAL, WAITING, PAUSED, DONE, DISPOSED }
+    private var state = State.INITIAL
+
+    fun observe(near: Boolean?): Boolean {
+        if (state != State.INITIAL && state != State.WAITING) return false
+        if (near != null) {
+            state = State.DONE
+            return false
+        }
+        if (state == State.WAITING) return false
+        state = State.WAITING
+        return true
+    }
+
+    fun beginRestart(): Boolean {
+        if (state != State.WAITING) return false
+        state = State.PAUSED
+        return true
+    }
+
+    fun canRegister(): Boolean = state == State.PAUSED
+    fun listening() { state = State.DONE }
+    fun dispose() { state = State.DISPOSED }
+    fun acceptsCallbacks(): Boolean = state != State.PAUSED && state != State.DISPOSED
+}
+
 private const val CALL_UI_PROXIMITY_FAR_CONFIRMATION_MS = 450L
 private const val CALL_UI_PROXIMITY_TOUCH_GUARD_MS = 650L
 
@@ -2715,10 +2743,35 @@ fun CallingScreen(
             }
         }
 
-        val listeningSince = SystemClock.elapsedRealtime()
+        var listeningSince = SystemClock.elapsedRealtime()
+        val recovery = ProximityRecovery()
+        fun registerSensor(listener: android.hardware.SensorEventListener) {
+            if (proximitySensor == null) return
+            listeningSince = SystemClock.elapsedRealtime()
+            registeredNs = SystemClock.elapsedRealtimeNanos()
+            val registered = sensorManager.registerListener(listener, proximitySensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            traceProximity("register host=$host listener=$token ok=$registered enabled=$shouldEnableProximity " +
+                "state=${callState.primaryState} sensor=${proximitySensor.name} range=${proximitySensor.maximumRange} " +
+                "resolution=${proximitySensor.resolution} wakeSensor=${proximitySensor.isWakeUpSensor} " +
+                "registerUs=${(SystemClock.elapsedRealtimeNanos() - registeredNs) / 1000}")
+        }
+
+        fun restartIfStillStale(listener: android.hardware.SensorEventListener) {
+            if (!recovery.beginRestart()) return
+            traceProximity("recovery_pause listener=$token")
+            sensorManager.unregisterListener(listener)
+            handler.postDelayed({
+                if (recovery.canRegister()) {
+                    recovery.listening()
+                    traceProximity("recovery_restart listener=$token")
+                    registerSensor(listener)
+                }
+            }, 250L)
+        }
+
         val listener = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(event: android.hardware.SensorEvent) {
-                if (event.sensor.type != android.hardware.Sensor.TYPE_PROXIMITY) {
+                if (!recovery.acceptsCallbacks() || event.sensor.type != android.hardware.Sensor.TYPE_PROXIMITY) {
                     return
                 }
                 val deliveredNs = SystemClock.elapsedRealtimeNanos()
@@ -2732,6 +2785,10 @@ fun CallingScreen(
                     distance, maxRange, event.accuracy, isRawNear, near == true)
                 traceProximity("sample listener=$token seq=$sampleCount elapsedSinceStartMs=$elapsedMs $details " +
                     "enabled=$shouldEnableProximity held=${wakeLock?.isHeld == true} farPending=${pendingFarConfirmation != null}")
+                if (shouldEnableProximity && recovery.observe(near)) {
+                    traceProximity("recovery_wait listener=$token")
+                    handler.postDelayed({ restartIfStillStale(this) }, 350L)
+                }
                 if (near == null) {
                     traceProximity("ignore_replay listener=$token seq=$sampleCount")
                     return
@@ -2773,16 +2830,11 @@ fun CallingScreen(
             "proximity_runtime_path source=CallingScreen shouldEnable=$shouldEnableProximity sensorPresent=${proximitySensor != null}"
         )
 
-        if (proximitySensor != null) {
-            registeredNs = SystemClock.elapsedRealtimeNanos()
-            val registered = sensorManager.registerListener(listener, proximitySensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
-            traceProximity("register host=$host listener=$token ok=$registered enabled=$shouldEnableProximity " +
-                "state=${callState.primaryState} sensor=${proximitySensor.name} range=${proximitySensor.maximumRange} " +
-                "resolution=${proximitySensor.resolution} wakeSensor=${proximitySensor.isWakeUpSensor} " +
-                "registerUs=${(SystemClock.elapsedRealtimeNanos() - registeredNs) / 1000}")
-        }
+        registerSensor(listener)
 
         onDispose {
+            recovery.dispose()
+            handler.removeCallbacksAndMessages(null)
             traceProximity("dispose host=$host listener=$token samples=$sampleCount held=${wakeLock?.isHeld == true}")
             cancelFarConfirmation("dispose")
             try {
