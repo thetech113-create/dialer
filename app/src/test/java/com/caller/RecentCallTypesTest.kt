@@ -201,8 +201,8 @@ class CallOutcomeTest {
         assertEquals("Busy", describeCallOutcome(rec(true, BUSY, endAfterSec = 4)).short)
         assertEquals("Declined", describeCallOutcome(rec(true, REJECTED)).short)
         assertEquals("they ended it, or no answer", "Not answered", describeCallOutcome(rec(true, REMOTE, endAfterSec = 45)).short)
-        assertEquals("Cancelled by you", describeCallOutcome(rec(true, LOCAL, endAfterSec = 8)).short)
-        assertEquals("Cancelled by you", describeCallOutcome(rec(true, CANCELED, endAfterSec = 3)).short)
+        assertEquals("Telecom LOCAL (2)", describeCallOutcome(rec(true, LOCAL, endAfterSec = 8)).short)
+        assertEquals("Telecom CANCELED (4)", describeCallOutcome(rec(true, CANCELED, endAfterSec = 3)).short)
         assertEquals("Couldn't connect", describeCallOutcome(rec(true, ERROR)).short)
         assertEquals("Not allowed (restricted)", describeCallOutcome(rec(true, RESTRICTED)).short)
         assertEquals("Didn't connect", describeCallOutcome(rec(true, OTHER)).short)
@@ -245,8 +245,34 @@ class CallOutcomeTest {
         assertEquals(false, failed.detail.contains("IMS_SIP_NOT_FOUND"))
         val oppo = describeCallOutcome(rec(false, LOCAL, connectAfterSec = 6, endAfterSec = 238, reason = "Oplus_LocalQuickDisconnected, LOCAL"))
         assertEquals("Answered after 6 sec · Talked 3 min 52 sec · You hung up", oppo.detail)
-        val cancelled = describeCallOutcome(rec(true, LOCAL, endAfterSec = 8))
+        val cancelled = describeCallOutcome(rec(true, LOCAL, endAfterSec = 8).copy(userRequestedEnd = true))
         assertEquals("Waited 8 sec · You ended it before it was answered", cancelled.detail)
+    }
+
+    @Test
+    fun cancellationRequiresAnEndActionOnThatAttempt() {
+        for (cause in listOf(LOCAL, CANCELED)) {
+            val automatic = rec(true, cause)
+            val manual = automatic.copy(startedAtMs = start + 4000L, userRequestedEnd = true)
+            val history = listOf(automatic, manual)
+            assertEquals(automatic, findCallOutcome(history, automatic.number, start) { it })
+            assertEquals(manual, findCallOutcome(history, manual.number, start + 4000L) { it })
+            assertEquals("Cancelled by you", describeCallOutcome(manual).short)
+            assertTrue(describeCallOutcome(automatic).short.startsWith("Telecom "))
+            assertEquals(false, describeCallOutcome(automatic).detail.contains("You ended"))
+            assertEquals("Busy", describeCallOutcome(manual.copy(causeCode = BUSY)).short)
+        }
+    }
+
+    @Test
+    fun unansweredTelecomDisconnectShowsTheReportedReason() {
+        val record = rec(true, LOCAL, label = "Network unavailable", description = "No mobile service", reason = "IMS_UNAVAILABLE")
+        val shown = describeCallOutcome(record)
+        assertEquals("Network unavailable", shown.short)
+        assertTrue(shown.detail.contains("No mobile service"))
+        assertTrue(shown.detail.contains("IMS_UNAVAILABLE"))
+        assertEquals("No mobile service", describeCallOutcome(record.copy(causeLabel = "")).short)
+        assertEquals("IMS_UNAVAILABLE", describeCallOutcome(record.copy(causeLabel = "", causeDescription = "")).short)
     }
 
     @Test

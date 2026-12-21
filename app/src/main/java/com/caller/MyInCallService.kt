@@ -808,6 +808,7 @@ class MyInCallService : InCallService() {
             }
 
             // --- CALL STATE MACHINE TRACKERS ---
+            private val userEndRequests = ConcurrentHashMap.newKeySet<Call>()
             private val callDirectionTracker = java.util.concurrent.ConcurrentHashMap<String, String>()
             private val callAnswerTracker = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
             private val callMachineCallbackTracker = java.util.concurrent.ConcurrentHashMap<String, Call.Callback>()
@@ -3639,6 +3640,7 @@ class MyInCallService : InCallService() {
             }
 
             override fun onCallRemoved(call: Call) {
+                val userRequestedEnd = userEndRequests.remove(call)
                 logCall("onCallRemoved call=${System.identityHashCode(call)} state=${call.state}")
                 // The retracted-banner state belongs to this call only; drop it with the call.
                 if (stableCallId(call) == quietIncomingCallId) quietIncomingCallId = null
@@ -3741,12 +3743,13 @@ class MyInCallService : InCallService() {
                                 causeCode = cause?.code ?: 0,
                                 causeLabel = cause?.label?.toString().orEmpty(),
                                 causeDescription = cause?.description?.toString().orEmpty(),
-                                causeReason = cause?.reason.orEmpty()
+                                causeReason = cause?.reason.orEmpty(),
+                                userRequestedEnd = userRequestedEnd
                             )
                             CallOutcomeStore.record(this, outcome)
                             Log.w(
                                 P2P_FORENSIC_TAG,
-                                "call_outcome direction=$direction code=${outcome.causeCode} reason=${outcome.causeReason} " +
+                                "call_outcome direction=$direction userRequestedEnd=$userRequestedEnd code=${outcome.causeCode} reason=${outcome.causeReason} " +
                                     "label=${outcome.causeLabel} description=${outcome.causeDescription} " +
                                     "connected=${connectedAtMs != null} shown=\"${describeCallOutcome(outcome).short}\""
                             )
@@ -3912,6 +3915,7 @@ class MyInCallService : InCallService() {
                         targetCall.reject(false, null)
                     } else {
                         targetCall.disconnect()
+                        userEndRequests.add(targetCall)
                     }
 
                     bgHandler.postDelayed({ syncCalls() }, 150)
@@ -5380,7 +5384,8 @@ internal data class CallOutcomeRecord(
     val causeCode: Int,
     val causeLabel: String = "",
     val causeDescription: String = "",
-    val causeReason: String = ""
+    val causeReason: String = "",
+    val userRequestedEnd: Boolean = false
 )
 
 /** [short] for the Recents row, [detail] for the person's call history. */
@@ -5417,8 +5422,7 @@ internal fun describeCallOutcome(r: CallOutcomeRecord): CallOutcomeText {
     val waitSec = (((if (connected) r.connectedAtMs else r.endedAtMs) - r.startedAtMs) / 1000L).coerceAtLeast(0L)
     val talkSec = if (connected) ((r.endedAtMs - r.connectedAtMs) / 1000L).coerceAtLeast(0L) else 0L
     val phoneSays = listOf(r.causeDescription, r.causeLabel).firstOrNull { it.isNotBlank() }
-    // Only the phone's own sentence is shown. Its reason code ("Oplus_LocalQuickDisconnected, LOCAL") is not for people
-    // (user 2026-12-03); it stays in the call_outcome log line.
+    // Ambiguous outgoing disconnects below also retain the exact Telecom reason in history.
     val fromPhone = listOfNotNull(phoneSays?.let { "Phone says: $it" })
     fun detail(vararg parts: String) = (parts.filter { it.isNotBlank() } + fromPhone).joinToString(" · ")
 
@@ -5439,6 +5443,13 @@ internal fun describeCallOutcome(r: CallOutcomeRecord): CallOutcomeText {
     val waited = "Waited ${outcomeDurationText(waitSec)}"
     val rang = "Rang ${outcomeDurationText(waitSec)}"
     return if (r.outgoing) {
+        val localOrCanceled = r.causeCode == CAUSE_LOCAL || r.causeCode == CAUSE_CANCELED
+        if (localOrCanceled && !r.userRequestedEnd) {
+            val code = if (r.causeCode == CAUSE_LOCAL) "Telecom LOCAL (2)" else "Telecom CANCELED (4)"
+            val reported = listOf(r.causeLabel, r.causeDescription, r.causeReason)
+                .filter { it.isNotBlank() }.distinct()
+            return CallOutcomeText(reported.firstOrNull() ?: code, (listOf(waited, code) + reported).joinToString(" · "))
+        }
         when (r.causeCode) {
             CAUSE_BUSY -> CallOutcomeText("Busy", detail(waited, "The other phone was busy"))
             CAUSE_REJECTED -> CallOutcomeText("Declined", detail(waited, "The other side declined it"))
@@ -5469,7 +5480,10 @@ internal fun findCallOutcome(
 ): CallOutcomeRecord? {
     if (records.isEmpty() || number.isBlank()) return null
     val wanted = key(number)
-    return records.lastOrNull { abs(it.startedAtMs - startedAtMs) <= 10_000L && key(it.number) == wanted }
+    // Rapid redials can share the matching window. Prefer the nearest attempt.
+    return records.asReversed().asSequence()
+        .filter { abs(it.startedAtMs - startedAtMs) <= 10_000L && key(it.number) == wanted }
+        .minByOrNull { abs(it.startedAtMs - startedAtMs) }
 }
 
 /** The last [MAX] recorded calls, kept on this phone (device-protected storage, so they are there before the first unlock). */
@@ -5512,7 +5526,8 @@ internal object CallOutcomeStore {
                     causeCode = o.optInt("k"),
                     causeLabel = o.optString("l"),
                     causeDescription = o.optString("d"),
-                    causeReason = o.optString("r")
+                    causeReason = o.optString("r"),
+                    userRequestedEnd = o.optBoolean("userEnd", false)
                 )
             }
         }
@@ -5524,7 +5539,7 @@ internal object CallOutcomeStore {
                 JSONObject()
                     .put("n", r.number).put("s", r.startedAtMs).put("o", r.outgoing).put("c", r.connectedAtMs)
                     .put("e", r.endedAtMs).put("k", r.causeCode).put("l", r.causeLabel).put("d", r.causeDescription)
-                    .put("r", r.causeReason)
+                    .put("r", r.causeReason).put("userEnd", r.userRequestedEnd)
             )
         }
     }.toString()
