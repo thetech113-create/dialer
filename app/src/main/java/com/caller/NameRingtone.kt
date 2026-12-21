@@ -23,50 +23,89 @@ internal fun melodyPitch(note: Int, progress: Double): Double {
     return .9 + .04 * (note % 3) + .32 * rise - .28 * fall
 }
 
-// Keep a recognizable pentatonic motif across repeats and calls, even after a contact rename.
+// Two pulses introduce the voice. Let longer names breathe and keep the tempo stable per caller.
+internal fun nameBeat(length: Int, rate: Int, seed: Long): Int {
+    val durationMs = length * 1000L / rate
+    val pulseMs = 275 + (durationMs / 24).coerceAtMost(80) + Math.floorMod(seed, 5L) * 9
+    return (pulseMs * rate / 1000).toInt()
+}
+
+// Use the strongest 40 ms of the actual voice as an accent, without guessing syllables from spelling.
+internal fun nameAccent(voice: ShortArray, rate: Int): Int {
+    val window = rate / 25
+    var strongest = 0L
+    var accent = voice.size / 2
+    for (start in voice.indices step window) {
+        var energy = 0L
+        for (i in start until minOf(start + window, voice.size)) {
+            energy += voice[i].toLong() * voice[i]
+        }
+        if (energy > strongest) {
+            strongest = energy
+            accent = start + window / 2
+        }
+    }
+    return minOf(accent, voice.size)
+}
+
 internal fun musicalName(voice: ShortArray, rate: Int, note: Int, melodySeed: Long = 0L): ShortArray {
     val scale = doubleArrayOf(392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5)
     val random = java.util.Random(melodySeed)
-    var key = random.nextInt(scale.size)
-    val tones = DoubleArray(11) {
-        key = (key + 1 + random.nextInt(scale.size - 1)) % scale.size
-        scale[key]
+    val root = random.nextInt(4)
+    val motif = intArrayOf(root, root + 2, root + 3 + random.nextInt(2), root + 1)
+    val rhythm = when (Math.floorMod(melodySeed, 3L)) {
+        0L -> intArrayOf(0, 2, 3, 5, 6)
+        1L -> intArrayOf(0, 1, 3, 4, 6)
+        else -> intArrayOf(0, 2, 4, 5, 7)
     }
-    tones[10] = tones[0]
-    val intro = rate / 2
-    val samples = ShortArray(intro + (voice.size * 1.15).toInt() + 4 * rate)
+    val beat = nameBeat(voice.size, rate, melodySeed)
+    val intro = 2 * beat
+    val accent = nameAccent(voice, rate)
+    val samples = ShortArray(intro + (voice.size * 1.15).toInt() + 4 * rate + 2 * beat)
     var pos = 0.0
-    var i = 0
-    var voiceEnd = -1
-    var end = samples.size
-    while (i < end) {
+    var i = intro
+    var accentAt = intro
+    while (pos < voice.lastIndex) {
         val index = pos.toInt()
-        var sample = 0.0
-        if (i >= intro && index < voice.lastIndex) {
-            sample = .82 * (voice[index] + (voice[index + 1] - voice[index]) * (pos - index))
-            pos += melodyPitch(note, pos / voice.size)
-        } else if (i >= intro && voiceEnd < 0) {
-            voiceEnd = i
-            end = i + 4 * rate
+        if (pos <= accent) accentAt = i
+        val value = voice[index] + (voice[index + 1] - voice[index]) * (pos - index)
+        samples[i++] = (.80 * value).toInt().toShort()
+        pos += melodyPitch(note, pos / voice.size)
+    }
+    val voiceEnd = i
+    val answer = ((voiceEnd + beat - 1) / beat) * beat
+    val end = answer + (4 * rate + beat - 1) / beat * beat
+
+    // A plucked note with a short, falling drum tone on accented beats.
+    fun strike(start: Int, key: Int, strong: Boolean, gain: Double) {
+        val hz = scale[key]
+        for (j in 0 until minOf(beat * 2, end - start)) {
+            val t = j.toDouble() / rate
+            val phase = 2 * PI * hz * t
+            val pluck = 2400 * exp(-7 * t) * (sin(phase) + .18 * sin(phase * 2))
+            val drum = if (strong) 1750 * exp(-18 * t) * sin(2 * PI * (155 * t + 2 * (1 - exp(-48 * t)))) else 0.0
+            val fade = minOf(1.0, t * 200, minOf(end - start - j, beat * 2 - j) * 60.0 / rate)
+            val limit = if (start + j in intro until voiceEnd) 32767 else 5900
+            samples[start + j] = (samples[start + j] + gain * fade * (pluck + drum))
+                .toInt().coerceIn(-limit, limit).toShort()
         }
-        val beat = if (voiceEnd < 0) 0 else 3 + (i - voiceEnd) * 2 / rate
-        for (n in maxOf(0, beat - 2)..maxOf(2, beat)) {
-            val start = when (n) {
-                0 -> 0.0
-                1 -> intro.toDouble()
-                2 -> intro + voice.size * .45
-                else -> voiceEnd + (n - 3) * rate / 2.0
-            }
-            val t = (i - start) / rate
-            if (t >= 0 && t < 1.5) {
-                val phase = 2 * PI * tones[n] * t
-                sample += 3200 * minOf(1.0, t * 120) * exp(-5 * t) *
-                    (sin(phase) + .16 * sin(phase * 2))
-            }
+    }
+    strike(0, motif[0], true, 1.0)
+    strike(beat, motif[1], false, 1.0)
+    strike(accentAt, motif[2], true, .6)
+    for (start in intro until voiceEnd step beat) {
+        if (kotlin.math.abs(start - accentAt) > beat / 3) strike(start, root, true, .32)
+    }
+    // Answer the opening figure, then resolve back to the contact's root.
+    var bar = answer
+    while (bar < end) {
+        for ((k, step) in rhythm.withIndex()) {
+            val start = bar + step * beat / 2
+            if (start >= end) break
+            val key = if (start + beat >= end) root else motif[(k + note % 3) % motif.size]
+            strike(start, key, step % 4 == 0, 1.0)
         }
-        samples[i] = (sample * minOf(1.0, (end - i) * 80.0 / rate))
-            .toInt().coerceIn(-32768, 32767).toShort()
-        i++
+        bar += 4 * beat
     }
     return samples.copyOf(end)
 }
@@ -81,7 +120,13 @@ internal fun renderNameWave(bytes: ByteArray, note: Int, melodySeed: Long = 0L):
     val voice = ShortArray((bytes.size - 44) / 2)
     wav.position(44)
     wav.asShortBuffer().get(voice)
-    val mix = musicalName(voice, rate, note, melodySeed)
+    // Trim engine padding so the first audible consonant lands on the beat.
+    val first = voice.indexOfFirst { kotlin.math.abs(it.toInt()) > 96 }
+    val last = voice.indexOfLast { kotlin.math.abs(it.toInt()) > 96 }
+    val trimmed = if (first < 0) voice else voice.copyOfRange(
+        maxOf(0, first - rate / 50), minOf(voice.size, last + rate / 25)
+    )
+    val mix = musicalName(trimmed, rate, note, melodySeed)
     val result = ByteBuffer.allocate(44 + mix.size * 2).order(ByteOrder.LITTLE_ENDIAN)
     result.put(bytes, 0, 44)
     result.putInt(4, result.capacity() - 8)

@@ -86,4 +86,29 @@ class NameRingtoneTest {
         assertTrue(tail.all { it.toInt() in -6000..6000 })
         assertTrue(tail.chunked(rate / 2).all { slot -> slot.any { kotlin.math.abs(it.toInt()) > 500 } })
     }
+
+    @Test fun rhythmFollowsNameDurationAndContact() {
+        val rate = 16000
+        val short = nameBeat(rate / 2, rate, 101)
+        val long = nameBeat(rate * 2, rate, 101)
+        assertNotEquals(short, long)
+        assertNotEquals(short, nameBeat(rate / 2, rate, 102))
+        for (length in listOf(rate / 2, rate * 2, rate * 4)) {
+            val beat = nameBeat(length, rate, 101)
+            assertTrue(beat in rate * 26 / 100..rate * 40 / 100)
+            val voice = ShortArray(length) { 16000 }
+            val song = musicalName(voice, rate, 0, 101)
+            val backing = musicalName(ShortArray(length), rate, 0, 101)
+            assertArrayEquals(backing.copyOf(beat * 2), song.copyOf(beat * 2))
+            assertTrue(song[beat * 2 + 100] > 6000)
+            assertTrue(song.count { it > 6000 } > length * .7)
+            assertTrue(song.takeLast(rate * 4).all { it.toInt() in -6000..6000 })
+        }
+    }
+
+    @Test fun accentTracksTheLoudestPartOfTheVoice() {
+        val voice = ShortArray(16000)
+        voice.fill(14000, 9600, 10240)
+        assertEquals(9920, nameAccent(voice, 16000))
+    }
 }

@@ -1102,7 +1102,7 @@ fun CallerAnnouncementSettingsCard(
     SettingsGroup {
         SettingsSwitchRow(
             "Musical name ringtone",
-            "Each contact gets a tune with four seconds of music between names. Unsaved numbers use your usual ringtone.",
+            "Each contact gets a rhythm that fits their name, with music between repeats. Unsaved numbers use your usual ringtone.",
             nameRingtone
         ) { enabled ->
             nameRingtone = enabled
