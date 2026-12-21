@@ -34,4 +34,12 @@ class NameRingtoneTest {
         assertTrue(manager.substringAfter("fun announceIncomingCaller(")
             .substringBefore("val resolvedContactName").contains("isNameRingtoneEnabled(appCtx)"))
     }
+
+    @Test fun refreshingIncomingNotificationCannotSilenceTheVoice() {
+        val service = java.io.File("src/main/java/com/caller/MyInCallService.kt").readText()
+        assertFalse(service.contains("silenceMainActivityRingtone()"))
+        val mute = service.substringAfter("override fun onSilenceRinger()").substringBefore("\n            }")
+        assertTrue(mute.contains("markSilenced = true"))
+        assertTrue(mute.contains("Intent(\"SILENCE_RINGTONE\")"))
+    }
 }

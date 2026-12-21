@@ -2149,14 +2149,6 @@ class MyInCallService : InCallService() {
                 )
             }
 
-            private fun silenceMainActivityRingtone() {
-                sendBroadcast(
-                    Intent("SILENCE_RINGTONE").apply {
-                        setPackage(packageName)
-                    }
-                )
-            }
-
             private fun getSafeRingtoneContext(): Context {
                 val userManager = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
                 val isUnlocked = userManager?.isUserUnlocked == true
@@ -4309,7 +4301,7 @@ class MyInCallService : InCallService() {
                 )
 
                 val ringtoneDecision = resolveIncomingCallNotificationDecision()
-                silenceMainActivityRingtone()
+                // Notification refresh must not broadcast SILENCE_RINGTONE to the active voice player.
                 playIncomingRingtoneIfNeeded(
                     callKey = incomingNotificationCallKey,
                     phoneNumber = phoneNumber,
