@@ -148,6 +148,23 @@ import kotlin.math.roundToInt
 
 private const val CALL_UI_FORENSIC_TAG = "P2P_FORENSIC"
 private const val TAG_CALL_FORENSIC = "CallForensic"
+
+// CPH2827 reported near 70 ms after reopening an active call with the sensor uncovered.
+// A repeated startup value is not a new cover. Wait for the sensor to clear first.
+internal class ProximityStartupGate(model: String, openedConnected: Boolean) {
+    private var firstReading = model.equals("CPH2827", ignoreCase = true) && openedConnected
+    private var waitingForFar = false
+
+    fun acceptNear(rawNear: Boolean, elapsedMs: Long): Boolean {
+        if (firstReading) {
+            firstReading = false
+            waitingForFar = rawNear && elapsedMs < 150L
+        }
+        if (!rawNear) waitingForFar = false
+        return rawNear && !waitingForFar
+    }
+}
+
 private const val CALL_UI_PROXIMITY_FAR_CONFIRMATION_MS = 450L
 private const val CALL_UI_PROXIMITY_TOUCH_GUARD_MS = 650L
 
@@ -2591,6 +2608,9 @@ fun CallingScreen(
 
     // Keep a single proximity controller alive for both answer blocking and
     // stable near/far wake decisions so no parallel sensor path can still fire.
+    val proximityStartup = remember {
+        ProximityStartupGate(Build.MODEL.orEmpty(), isConnectedState && !callState.isSpeakerOn)
+    }
     val shouldEnableProximity = callState.isInCall &&
         !callState.isTerminal &&
         !isEnding &&
@@ -2675,6 +2695,7 @@ fun CallingScreen(
             }
         }
 
+        val listeningSince = SystemClock.elapsedRealtime()
         val listener = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(event: android.hardware.SensorEvent) {
                 if (event.sensor.type != android.hardware.Sensor.TYPE_PROXIMITY) {
@@ -2683,15 +2704,20 @@ fun CallingScreen(
                 val maxRange = proximitySensor?.maximumRange ?: 5f
                 val distance = event.values.firstOrNull() ?: maxRange
                 val isRawNear = proximityIsNear(distance, maxRange)
-                isProximityNear = isRawNear
-                CallAudioRouteLog.proximityNear = isRawNear
+                val elapsedMs = SystemClock.elapsedRealtime() - listeningSince
+                val near = proximityStartup.acceptNear(isRawNear, elapsedMs)
+                if (isRawNear && !near) {
+                    Log.w(CALL_UI_FORENSIC_TAG, "proximity_startup action=wait_for_far elapsedMs=$elapsedMs distance=$distance maxRange=$maxRange")
+                }
+                isProximityNear = near
+                CallAudioRouteLog.proximityNear = near
 
                 if (!shouldEnableProximity) {
                     releaseWakeLock("controller_disabled", armTouchGuard = false)
                     return
                 }
 
-                if (isRawNear) {
+                if (near) {
                     acquireWakeLock("near_raw")
                     return
                 }

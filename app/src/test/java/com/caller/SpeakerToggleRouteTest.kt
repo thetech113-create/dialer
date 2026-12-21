@@ -160,6 +160,26 @@ class SpeakerKeeperTest {
     }
 
     @Test
+    fun reopeningConnectedCallRejectsStartupNearUntilTheSensorClears() {
+        val gate = ProximityStartupGate("CPH2827", openedConnected = true)
+        assertFalse(gate.acceptNear(true, 70L))
+        assertFalse(gate.acceptNear(true, 1800L))
+        assertFalse(gate.acceptNear(false, 1900L))
+        assertTrue(gate.acceptNear(true, 1950L))
+        assertFalse(gate.acceptNear(false, 2000L))
+    }
+
+    @Test
+    fun normalEarDetectionStillWorksOutsideTheReopenSequence() {
+        assertTrue(ProximityStartupGate("CPH2827", false).acceptNear(true, 17L))
+        assertTrue(ProximityStartupGate("other", true).acceptNear(true, 70L))
+        assertTrue(ProximityStartupGate("CPH2827", true).acceptNear(true, 350L))
+        val clearAtStartup = ProximityStartupGate("CPH2827", true)
+        assertFalse(clearAtStartup.acceptNear(false, 10L))
+        assertTrue(clearAtStartup.acceptNear(true, 80L))
+    }
+
+    @Test
     fun theProximityRuleMatchesTheCallScreen() {
         assertTrue(proximityIsNear(0f, 5f))
         assertFalse(proximityIsNear(5f, 5f))
