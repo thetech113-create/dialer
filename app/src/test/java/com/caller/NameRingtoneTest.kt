@@ -42,4 +42,33 @@ class NameRingtoneTest {
         assertTrue(mute.contains("markSilenced = true"))
         assertTrue(mute.contains("Intent(\"SILENCE_RINGTONE\")"))
     }
+
+    @Test fun eachNameHasAnInternalMelodyAndAccompaniment() {
+        for (note in 0..2) {
+            assertTrue(melodyPitch(note, .45) > melodyPitch(note, .05))
+            assertTrue(melodyPitch(note, .45) > melodyPitch(note, .95))
+        }
+        val music = musicalName(ShortArray(16000), 16000, 0)
+        assertTrue(music.any { it != 0.toShort() })
+        assertTrue(music.all { it.toInt() in -6000..6000 })
+        val voice = musicalName(ShortArray(16000) { 16000 }, 16000, 0)
+        assertTrue(voice.size > 12000)
+        assertTrue(voice[5000] > 6000)
+        assertFalse(voice.contentEquals(musicalName(ShortArray(16000) { 16000 }, 16000, 1)))
+    }
+
+    @Test fun renderedWaveHasCorrectLengthsAndRejectsUnsupportedAudio() {
+        val wav = java.nio.ByteBuffer.allocate(32044).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray())
+        wav.putShort(20, 1).putShort(22, 1).putInt(24, 16000).putShort(34, 16)
+        wav.position(36)
+        wav.put("data".toByteArray())
+        val mix = renderNameWave(wav.array(), 0)
+        val header = java.nio.ByteBuffer.wrap(mix).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(mix.size - 8, header.getInt(4))
+        assertEquals(mix.size - 44, header.getInt(40))
+        assertTrue(mix.drop(44).any { it.toInt() != 0 })
+        wav.putShort(22, 2)
+        assertTrue(runCatching { renderNameWave(wav.array(), 0) }.isFailure)
+    }
 }

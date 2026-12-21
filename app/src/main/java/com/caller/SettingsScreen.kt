@@ -252,7 +252,7 @@ private fun settingsSummary(context: Context, permissions: List<PermissionItem>,
     return SettingsSummary(
         permissions = permissionSummary(permissions),
         needsPermission = missingPermissions(permissions) > 0,
-        announcement = if (CallerAnnouncementManager.isNameRingtoneEnabled(context)) "Voice-only name ringtone" else if (CallerAnnouncementManager.isEnabled(context)) "Says who is calling" else "Off",
+        announcement = if (CallerAnnouncementManager.isNameRingtoneEnabled(context)) "Musical name ringtone" else if (CallerAnnouncementManager.isEnabled(context)) "Says who is calling" else "Off",
         assistant = when {
             HeyPhoneSetting.isOn(context) -> "Hey Phone is on"
             !isAssistant -> "Not the phone's assistant"

@@ -173,6 +173,7 @@ object CallerAnnouncementManager {
             .build()
     }
 
+    private val namePlayer = NamePlayer(mainHandler)
     @Volatile private var nameNote = -1
 
     private val repeatRunnable = object : Runnable {
@@ -305,7 +306,18 @@ object CallerAnnouncementManager {
                             UltraForensicLogger.info(FORENSIC_COMP, "UTTERANCE_START", "id=$utteranceId")
                         }
 
+                        private fun nameResult(id: String?, success: Boolean): Boolean {
+                            if (id == null || !id.startsWith("name_ring_")) return false
+                            mainHandler.post {
+                                namePlayer.finishSynthesis(id, success, nameNote - 1, ringAudioAttributes) {
+                                    onDone("musical_name")
+                                }
+                            }
+                            return true
+                        }
+
                         override fun onDone(utteranceId: String?) {
+                            if (nameResult(utteranceId, true)) return
                             isPlaying = false
                             abandonAudioFocus(appCtx)
                             UltraForensicLogger.info(
@@ -323,11 +335,11 @@ object CallerAnnouncementManager {
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            handleUtteranceError(appCtx, utteranceId, -1)
+                            if (!nameResult(utteranceId, false)) handleUtteranceError(appCtx, utteranceId, -1)
                         }
 
                         override fun onError(utteranceId: String?, errorCode: Int) {
-                            handleUtteranceError(appCtx, utteranceId, errorCode)
+                            if (!nameResult(utteranceId, false)) handleUtteranceError(appCtx, utteranceId, errorCode)
                         }
                     })
 
@@ -717,6 +729,7 @@ object CallerAnnouncementManager {
         pendingTextToSpeak = text
         shouldKeepAnnouncing = false
         mainHandler.removeCallbacks(repeatRunnable)
+        namePlayer.stop()
         nameNote = -1
         assistantSpeech = true
         if (isTtsInitialized && tts != null) speakInternal(appCtx, text, forceAudiblePreview = true) else init(appCtx)
@@ -732,6 +745,7 @@ object CallerAnnouncementManager {
         val typed = spokenAlias.trim().ifBlank { "Amma" }
         val cleaned = if (asContactName && isIndianNamesEnabled(context)) indianNameForEnglishVoice(typed) else typed
         if (shouldKeepAnnouncing) return
+        namePlayer.stop()
         nameNote = if (isNameRingtoneEnabled(context)) 0 else -1
         val text = if (nameNote >= 0) cleaned else buildIncomingCallAnnouncementPhrase(cleaned)
         val appCtx = safeAppContext(context)
@@ -747,7 +761,7 @@ object CallerAnnouncementManager {
                 init(appCtx)
                 return@post
             }
-            speakInternal(appCtx, text, forceAudiblePreview = true)
+            if (pendingTextToSpeak == text && !shouldKeepAnnouncing) speakInternal(appCtx, text, forceAudiblePreview = true)
         }
     }
 
@@ -815,9 +829,24 @@ object CallerAnnouncementManager {
 
         requestAudioFocusWithDucking(context)
         val note = nameNote
+        if (note >= 0) {
+            nameNote = note + 1
+            engine.setPitch(1f)
+            engine.setSpeechRate(.74f)
+            namePlayer.start(context, engine, text) {
+                if (nameNote == note + 1 && pendingTextToSpeak == text) {
+                    UltraForensicLogger.info(FORENSIC_COMP, "NAME_AUDIO_FALLBACK", "Using direct speech")
+                    speakDirect(context, engine, text, note)
+                }
+            }
+            return
+        }
+        speakDirect(context, engine, text, note)
+    }
+
+    private fun speakDirect(context: Context, engine: TextToSpeech, text: String, note: Int) {
         engine.setPitch(if (note >= 0) namePitch(note) else 1f)
         engine.setSpeechRate(if (note >= 0) 0.88f else 1f)
-        if (note >= 0) nameNote = note + 1
 
         val targetAttributes = when {
             assistantSpeech -> assistantAudioAttributes
@@ -950,6 +979,7 @@ object CallerAnnouncementManager {
         lastSpeakDispatchElapsedMs = 0L
         mainHandler.removeCallbacks(repeatRunnable)
         mainHandler.post {
+            namePlayer.stop()
             runCatching {
                 if (isPlaying || tts?.isSpeaking == true) {
                     tts?.stop()
@@ -1068,8 +1098,8 @@ fun CallerAnnouncementSettingsCard(
     val palette = oneUiColors()
     SettingsGroup {
         SettingsSwitchRow(
-            "Voice-only name ringtone",
-            "Repeat the saved name with changing pitch instead of music. Unsaved numbers use your usual ringtone.",
+            "Musical name ringtone",
+            "Repeat the saved name to a melody with soft chimes. Unsaved numbers use your usual ringtone.",
             nameRingtone
         ) { enabled ->
             nameRingtone = enabled
