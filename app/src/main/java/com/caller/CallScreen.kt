@@ -152,8 +152,16 @@ private const val TAG_CALL_FORENSIC = "CallForensic"
 // CPH2827 reported near 70 ms after reopening an active call with the sensor uncovered.
 // A repeated startup value is not a new cover. Wait for the sensor to clear first.
 internal class ProximityStartupGate(model: String, openedConnected: Boolean) {
-    private var firstReading = model.equals("CPH2827", ignoreCase = true) && openedConnected
+    private val rejectReplay = model.equals("CPH2827", ignoreCase = true)
+    private var firstReading = rejectReplay && openedConnected
     private var waitingForFar = false
+
+    // Android may replay the previous listener's last value when dialing becomes active.
+    // Null means ignore the event entirely, including pending far confirmation and touch state.
+    fun acceptSample(rawNear: Boolean, elapsedMs: Long, sampleNs: Long, registeredNs: Long): Boolean? {
+        if (rejectReplay && sampleNs < registeredNs) return null
+        return acceptNear(rawNear, elapsedMs)
+    }
 
     fun acceptNear(rawNear: Boolean, elapsedMs: Long): Boolean {
         if (firstReading) {
@@ -2718,12 +2726,16 @@ fun CallingScreen(
                 val distance = event.values.firstOrNull() ?: maxRange
                 val isRawNear = proximityIsNear(distance, maxRange)
                 val elapsedMs = SystemClock.elapsedRealtime() - listeningSince
-                val near = proximityStartup.acceptNear(isRawNear, elapsedMs)
+                val near = proximityStartup.acceptSample(isRawNear, elapsedMs, event.timestamp, registeredNs)
                 sampleCount++
                 val details = proximitySampleDetails(registeredNs, event.timestamp, deliveredNs,
-                    distance, maxRange, event.accuracy, isRawNear, near)
+                    distance, maxRange, event.accuracy, isRawNear, near == true)
                 traceProximity("sample listener=$token seq=$sampleCount elapsedSinceStartMs=$elapsedMs $details " +
                     "enabled=$shouldEnableProximity held=${wakeLock?.isHeld == true} farPending=${pendingFarConfirmation != null}")
+                if (near == null) {
+                    traceProximity("ignore_replay listener=$token seq=$sampleCount")
+                    return
+                }
                 if (isRawNear && !near) {
                     Log.w(CALL_UI_FORENSIC_TAG, "proximity_startup action=wait_for_far elapsedMs=$elapsedMs distance=$distance maxRange=$maxRange")
                 }

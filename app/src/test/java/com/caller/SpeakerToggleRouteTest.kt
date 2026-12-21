@@ -160,6 +160,30 @@ class SpeakerKeeperTest {
     }
 
     @Test
+    fun dialingSampleReplayedOnConnectCannotBlankTheScreen() {
+        val gate = ProximityStartupGate("CPH2827", openedConnected = false)
+        val registered = 10_000_000_000L
+        // 14:51:05.608: the only ACTIVE callback arrived 10 ms in, measured 4.153437 s earlier.
+        val dialing = registered - 4_153_437_000L
+        assertEquals(true, gate.acceptSample(true, 209L, dialing, registered - 4_350_541_000L))
+        assertEquals(null, gate.acceptSample(true, 10L, dialing, registered))
+        assertEquals(true, gate.acceptSample(true, 14L, registered + 9_000_000L, registered))
+        assertEquals(false, gate.acceptSample(false, 100L, registered + 90_000_000L, registered))
+    }
+
+    @Test
+    fun replayDoesNotConsumeOrClearReopenProtection() {
+        val gate = ProximityStartupGate("CPH2827", openedConnected = true)
+        assertEquals(null, gate.acceptSample(false, 5L, 99L, 100L))
+        assertEquals(false, gate.acceptSample(true, 70L, 101L, 100L))
+        assertEquals(null, gate.acceptSample(false, 80L, 99L, 100L))
+        assertEquals(false, gate.acceptSample(true, 200L, 102L, 100L))
+        assertEquals(false, gate.acceptSample(false, 250L, 103L, 100L))
+        assertEquals(true, gate.acceptSample(true, 300L, 104L, 100L))
+        assertEquals(true, ProximityStartupGate("other", false).acceptSample(true, 10L, 99L, 100L))
+    }
+
+    @Test
     fun reopeningConnectedCallRejectsStartupNearUntilTheSensorClears() {
         val gate = ProximityStartupGate("CPH2827", openedConnected = true)
         assertFalse(gate.acceptNear(true, 70L))
