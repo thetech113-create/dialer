@@ -38,7 +38,7 @@ internal object LogExport {
 
     private val logcatLineRegex = Regex("""^\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\s+\d+\s+\d+\s+([VDIWEFA])\s+([^:]+?)\s*:""")
     private val keyTags = setOf(
-        "P2P_FORENSIC", "CallForensic", "UltraForensic", "CMF_RINGTONE_DEBUG", "OEM_FALLBACK_TRACE", "MyInCallService",
+        "CallProximity", "P2P_FORENSIC", "CallForensic", "UltraForensic", "CMF_RINGTONE_DEBUG", "OEM_FALLBACK_TRACE", "MyInCallService",
         "CallStateManager", "CallStateResumeService", "CallBubbleOverlay", "InCallServiceFixes", "InCallValidator",
         "AppLogRecorder", "AndroidRuntime"
     )

@@ -2571,6 +2571,7 @@ class MyInCallService : InCallService() {
 
             fun setCallAudioRoute(route: Int, source: String) {
                 // Logged, so a route change the app did not ask for can be told apart (CallAudioRouteLog, below).
+                traceProximity("route_request route=${audioRouteName(route)}")
                 CallAudioRouteLog.requested(route, source)
                 // The user's own choice, which the speaker keeper protects (SpeakerKeeper, below).
                 if (source != SPEAKER_KEEPER_SOURCE) speakerKeeper.userChose(route)
@@ -3781,6 +3782,7 @@ class MyInCallService : InCallService() {
                 super.onCallAudioStateChanged(audioState)
                 audioState?.let { state ->
                     val screenOn = runCatching { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrNull()
+                    traceProximity("route_report route=${audioRouteName(state.route)} interactive=$screenOn")
                     val change = CallAudioRouteLog.reported(state.route, screenOn) { getForegroundPackageName(10 * 60 * 1000L) }
                     if (change != null && speakerKeeper.isUnwantedSwitch(change.from, change.to, change.askedByApp)) {
                         keepSpeaker()

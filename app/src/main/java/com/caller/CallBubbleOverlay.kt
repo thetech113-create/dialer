@@ -277,6 +277,7 @@ object CallBubbleOverlay {
                 return
             }
             if (reason != "recentapps") return
+            traceProximity("recents_open_signal guarded=$lastCardPossible")
             val now = System.currentTimeMillis()
             // ColorOS can send several copies for one gesture. Keep the first timestamp
             // so a duplicate cannot discard the launcher's resume event.
@@ -687,6 +688,7 @@ object CallBubbleOverlay {
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                     if (useTouchGuard && view === v && touchGuard.begin(recentsOpenedAtMs != 0L)) {
                         recentsOpenedAtMs = 0L
+                        traceProximity("recents_outside_touch")
                         Log.w(TAG, "recents_touch: outside touch, detaching before possible swipe")
                         hide(appContext)
                         recoveryHandler.postDelayed(recoverAfterTouch, 1500L)
@@ -734,6 +736,7 @@ object CallBubbleOverlay {
                 if (needsSwipeGuard) setBubbleCardOwner(appContext, true)
                 wm.addView(root, params)
                 view = root
+                traceProximity("bubble_attached")
                 Log.w(TAG, "bubble_attached")
                 handler.removeCallbacks(ticker)
                 if (resolvedConnectMs > 0L) {
@@ -769,6 +772,7 @@ object CallBubbleOverlay {
         activeConnectedAtMillis = 0L
         runCatching {
             wm?.removeViewImmediate(current)
+            traceProximity("bubble_detached")
         }
         if (needsSwipeGuard) setBubbleCardOwner(context, false)
     }

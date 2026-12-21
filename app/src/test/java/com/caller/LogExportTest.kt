@@ -9,6 +9,20 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 class LogExportTest {
+    @Test
+    fun proximityTimelineKeepsSensorAndDisplayOrderInSharedLogs() {
+        val sample = proximitySampleDetails(1_000_000_000L, 998_000_000L, 1_070_000_000L, 0f, 5f, 3, true, false)
+        assertTrue(sample.contains("sampleAfterRegisterUs=-2000"))
+        assertTrue(sample.contains("deliveryLagUs=72000"))
+        assertTrue(sample.contains("rawNear=true acceptedNear=false"))
+        val events = listOf("register", "sample $sample", "display state=OFF", "dispose")
+        val lines = events.map { "12-21 14:30:29.554 10442 10442 I CallProximity: $it" }
+        val recent = LogExport.recentKeyLines(lines.joinToString("\n"), 30_000)
+        val out = ByteArrayOutputStream()
+        LogExport.write(out, "header", emptyList(), emptyList(), recentAppLog = recent)
+        assertTrue(out.toString("UTF-8").contains(lines.joinToString("\n")))
+    }
+
     private fun file(name: String, text: String): File =
         File.createTempFile(name, ".txt").apply { deleteOnExit(); writeText(text) }
 

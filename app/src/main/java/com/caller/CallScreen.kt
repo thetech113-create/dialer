@@ -1708,6 +1708,7 @@ private fun CallLaunchPlaceholder(seedState: CallState) {
 
 // --- CALL ACTIVITY FOR GOOGLE PHONE BEHAVIOR ---
 class CallActivity : ComponentActivity() {
+    private val displayTrace by lazy { CallDisplayTrace(this) }
     private val seededCallState = mutableStateOf(CallState())
     private var finishReceiver: BroadcastReceiver? = null
     private var isFinishingCallUi = false
@@ -1744,6 +1745,7 @@ class CallActivity : ComponentActivity() {
         MyInCallService.peekLastCallUiSnapshot()?.takeIf { stickySnapshotBelongsToSession(it.sessionId, ownSessionId) }
 
     private fun logCallActivityLifecycle(event: String, extra: String = "") {
+        traceProximity("activity=$event host=${System.identityHashCode(this)} focus=${hasWindowFocus()} finishing=$isFinishing")
         val sticky = MyInCallService.peekLastCallUiSnapshot()
         Log.w(
             CALL_UI_FORENSIC_TAG,
@@ -1761,6 +1763,7 @@ class CallActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        traceProximity("focus=$hasFocus host=${System.identityHashCode(this)}")
         if (hasFocus) takeRecentsCardIfInFront()
     }
 
@@ -1935,6 +1938,7 @@ class CallActivity : ComponentActivity() {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
         super.onCreate(savedInstanceState)
+        displayTrace.start()
         logCall("InCallActivity.onCreate hasActiveCall=${hasLiveCall()}")
         logCallActivityLifecycle("onCreate", "action=${intent?.action.orEmpty()}")
         if (isTerminalHint(intent) && !hasLiveCall()) {
@@ -2305,6 +2309,7 @@ class CallActivity : ComponentActivity() {
         val liveCallOnDestroy = hasLiveCall()
         logCall("InCallActivity.onDestroy isFinishing=$isFinishing hasActiveCall=$liveCallOnDestroy")
         logCallActivityLifecycle("onDestroy")
+        displayTrace.stop()
         CallBubbleOverlay.isCallActivityVisible = false
         if (!isChangingConfigurations && liveCallOnDestroy && !isEndCallRequested) {
             CallBubbleOverlay.showFromCallActivityExit(this)
@@ -2634,6 +2639,7 @@ fun CallingScreen(
     DisposableEffect(context, shouldEnableProximity, callState.isSpeakerOn) {
         if (callState.isSpeakerOn) {
             suppressTouchesUntilMs = 0L
+            traceProximity("sensor_skipped speaker=true")
             return@DisposableEffect onDispose {}
         }
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
@@ -2642,6 +2648,10 @@ fun CallingScreen(
         val handler = Handler(Looper.getMainLooper())
         var wakeLock: android.os.PowerManager.WakeLock? = null
         var pendingFarConfirmation: Runnable? = null
+        val token = System.identityHashCode(handler)
+        val host = System.identityHashCode(context)
+        var registeredNs = 0L
+        var sampleCount = 0
 
         fun cancelFarConfirmation(reason: String) {
             pendingFarConfirmation?.let {
@@ -2656,6 +2666,7 @@ fun CallingScreen(
             try {
                 if (wakeLock?.isHeld == true) {
                     wakeLock?.release()
+                    traceProximity("lock_release listener=$token reason=$reason held=${wakeLock?.isHeld}")
                     Log.w(CALL_UI_FORENSIC_TAG, "proximity_wake_lock action=release reason=$reason")
                     if (armTouchGuard) {
                         suppressTouchesUntilMs = SystemClock.elapsedRealtime() + CALL_UI_PROXIMITY_TOUCH_GUARD_MS
@@ -2688,6 +2699,7 @@ fun CallingScreen(
                 }
                 if (wakeLock?.isHeld != true) {
                     wakeLock?.acquire(2 * 60 * 60 * 1000L)
+                    traceProximity("lock_acquire listener=$token reason=$reason held=${wakeLock?.isHeld}")
                     Log.w(CALL_UI_FORENSIC_TAG, "proximity_wake_lock action=acquire reason=$reason")
                 }
             } catch (e: Exception) {
@@ -2701,11 +2713,17 @@ fun CallingScreen(
                 if (event.sensor.type != android.hardware.Sensor.TYPE_PROXIMITY) {
                     return
                 }
+                val deliveredNs = SystemClock.elapsedRealtimeNanos()
                 val maxRange = proximitySensor?.maximumRange ?: 5f
                 val distance = event.values.firstOrNull() ?: maxRange
                 val isRawNear = proximityIsNear(distance, maxRange)
                 val elapsedMs = SystemClock.elapsedRealtime() - listeningSince
                 val near = proximityStartup.acceptNear(isRawNear, elapsedMs)
+                sampleCount++
+                val details = proximitySampleDetails(registeredNs, event.timestamp, deliveredNs,
+                    distance, maxRange, event.accuracy, isRawNear, near)
+                traceProximity("sample listener=$token seq=$sampleCount elapsedSinceStartMs=$elapsedMs $details " +
+                    "enabled=$shouldEnableProximity held=${wakeLock?.isHeld == true} farPending=${pendingFarConfirmation != null}")
                 if (isRawNear && !near) {
                     Log.w(CALL_UI_FORENSIC_TAG, "proximity_startup action=wait_for_far elapsedMs=$elapsedMs distance=$distance maxRange=$maxRange")
                 }
@@ -2744,10 +2762,16 @@ fun CallingScreen(
         )
 
         if (proximitySensor != null) {
-            sensorManager.registerListener(listener, proximitySensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            registeredNs = SystemClock.elapsedRealtimeNanos()
+            val registered = sensorManager.registerListener(listener, proximitySensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            traceProximity("register host=$host listener=$token ok=$registered enabled=$shouldEnableProximity " +
+                "state=${callState.primaryState} sensor=${proximitySensor.name} range=${proximitySensor.maximumRange} " +
+                "resolution=${proximitySensor.resolution} wakeSensor=${proximitySensor.isWakeUpSensor} " +
+                "registerUs=${(SystemClock.elapsedRealtimeNanos() - registeredNs) / 1000}")
         }
 
         onDispose {
+            traceProximity("dispose host=$host listener=$token samples=$sampleCount held=${wakeLock?.isHeld == true}")
             cancelFarConfirmation("dispose")
             try {
                 sensorManager.unregisterListener(listener)
