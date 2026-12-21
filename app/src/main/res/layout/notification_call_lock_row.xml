@@ -36,6 +36,16 @@
                 android:maxLines="1"
                 android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
 
+            <TextView
+                android:id="@+id/call_lock_dialing"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:maxLines="1"
+                android:text="@string/notification_dialing"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Info"
+                android:visibility="gone" />
+
             <Chronometer
                 android:id="@+id/call_lock_timer_beside"
                 android:layout_width="wrap_content"

@@ -125,8 +125,26 @@ import java.util.concurrent.ConcurrentHashMap
             val secondaryTalkDurationMillis: Long = 0L,
             val secondaryTalkTimerRunning: Boolean = false,
             // The call session this state was saved for (see CallUiSession.kt); empty when it was saved before one was known.
-            val sessionId: String = ""
+            val sessionId: String = "",
+            // The UI can promote DIALING to ACTIVE when an OEM supplies an early timestamp.
+            val rawPrimaryState: String = primaryState
         )
+
+private fun connectedNotificationState(state: String) =
+    state == "ACTIVE" || state == "HOLDING" || state == "CONFERENCE"
+
+internal fun notificationTimerStart(
+    callState: String, phoneNumber: String, isConference: Boolean, live: UnifiedCallState?
+): Long? {
+    if (live == null || !live.isInCall || live.isTerminal || !connectedNotificationState(callState) ||
+        !connectedNotificationState(live.rawPrimaryState)) return null
+    if (isConference != live.isConference || (!isConference && phoneNumber != live.primaryNumber)) return null
+    if (live.connectTimeMillis > 0L) return live.connectTimeMillis
+    // Some networks report ACTIVE before the connection time. Use only measured talk time.
+    return (live.stateSnapshotTimeMillis - live.primaryTalkDurationMillis).takeIf {
+        it > 0L && (live.primaryTalkTimerRunning || live.primaryTalkDurationMillis > 0L)
+    }
+}
 
         private data class CallerDisplayResolution(
             val name: String,
@@ -1616,6 +1634,7 @@ class MyInCallService : InCallService() {
                 val currentState = UnifiedCallState(
                     isInCall = primaryCall != null,
                     primaryState = primaryState,
+                    rawPrimaryState = rawPrimaryState,
                     primaryNumber = primaryNumber,
                     primaryName = primaryName,
                     primaryPhotoUri = primaryPhotoUri,
@@ -3064,6 +3083,9 @@ class MyInCallService : InCallService() {
                 return listOf(
                     state.primaryCallId,
                     state.primaryState,
+                    state.rawPrimaryState,
+                    state.connectTimeMillis.toString(),
+                    state.primaryTalkTimerRunning.toString(),
                     state.primaryNumber,
                     state.primaryName,
                     state.isConference.toString(),
@@ -4144,15 +4166,7 @@ class MyInCallService : InCallService() {
                 )
             }
 
-            /**
-             * Shared extras for the ongoing call-style notification (both builders use this):
-             * - call timer (also shown in the status-bar call chip), always on as in the CallStyle guide;
-             * - if the notification is removed anyway, the service puts it straight back.
-             */
-            private fun NotificationCompat.Builder.applyOngoingCallExtras(
-                phoneNumber: String,
-                callState: String
-            ): NotificationCompat.Builder {
+            private fun NotificationCompat.Builder.applyOngoingCallExtras(timerStart: Long?): NotificationCompat.Builder {
                 val repostIntent = PendingIntent.getService(
                     this@MyInCallService,
                     102,
@@ -4162,19 +4176,9 @@ class MyInCallService : InCallService() {
                 setDeleteIntent(repostIntent)
                 setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
-                // As in the CallStyle guide (SIRN): the timer is always on. It counts from the moment the
-                // call connected, or from when the call started while it is still dialing/on hold.
-                val liveCalls = getLiveCalls()
-                val call = liveCalls.firstOrNull { it.details?.handle?.schemeSpecificPart == phoneNumber }
-                    ?: liveCalls.firstOrNull { it.state == Call.STATE_ACTIVE }
-                    ?: liveCalls.firstOrNull()
-                val connectedAt = call?.details?.connectTimeMillis?.takeIf { it > 0L }
-                val startedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    call?.details?.creationTimeMillis?.takeIf { it > 0L }
-                } else null
-                setUsesChronometer(true)
-                setShowWhen(true)
-                setWhen(connectedAt ?: startedAt ?: System.currentTimeMillis())
+                setUsesChronometer(timerStart != null)
+                setShowWhen(timerStart != null)
+                setWhen(timerStart ?: 0L)
                 return this
             }
 
@@ -4837,6 +4841,9 @@ class MyInCallService : InCallService() {
                     contactName == "Unknown" -> phoneNumber
                     else -> contactName
                 }
+                val syncState = runCatching { getCurrentCallStateFromSync() }.getOrNull()
+                val timerStart = notificationTimerStart(callState, phoneNumber, isConf, syncState)
+                val dialing = callState == "DIALING" || syncState?.rawPrimaryState == "DIALING"
                 val channelId = notificationChannelId
                 val builder = NotificationCompat.Builder(this, channelId)
                     .setSmallIcon(R.drawable.ic_stat_call)
@@ -4850,7 +4857,7 @@ class MyInCallService : InCallService() {
                     .setSilent(!popAsBanner)
                     .setOnlyAlertOnce(!popAsBanner)
                     .setAutoCancel(false)
-                    .applyOngoingCallExtras(phoneNumber, callState)
+                    .applyOngoingCallExtras(timerStart)
 
                 // While an outgoing call is still dialing, a background startActivity (guaranteeUiDisplay) is
                 // blocked on some OEMs (e.g. ColorOS), so the call connects with no call screen. A full-screen
@@ -4871,7 +4878,6 @@ class MyInCallService : InCallService() {
                 }
                 val speakerPendingIntent = PendingIntent.getBroadcast(this, 104, speakerIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-                val syncState = runCatching { getCurrentCallStateFromSync() }.getOrNull()
                 val muteLabel = if (syncState?.isMuted == true) "Unmute" else "Mute"
                 val speakerLabel = if (syncState?.isSpeakerOn == true) "Earpiece" else "Speaker"
 
@@ -4888,11 +4894,16 @@ class MyInCallService : InCallService() {
                 val notification = builder.build()
                 val row = android.widget.RemoteViews(packageName, R.layout.notification_call_lock_row).apply {
                     setTextViewText(R.id.call_lock_name, displayName)
+                    // RemoteViews can be reapplied to the previous call's row. Reset both positions.
                     val timer = if (withPc) R.id.call_lock_timer_beside else R.id.call_lock_timer
-                    setChronometer(timer, SystemClock.elapsedRealtime() - (System.currentTimeMillis() - notification.`when`), null, true)
+                    val base = timerStart?.let { SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it) } ?: 0L
+                    for (id in intArrayOf(R.id.call_lock_timer, R.id.call_lock_timer_beside)) {
+                        val running = timerStart != null && id == timer
+                        setChronometer(id, base, null, running)
+                        setViewVisibility(id, if (running) android.view.View.VISIBLE else android.view.View.GONE)
+                    }
+                    setViewVisibility(R.id.call_lock_dialing, if (dialing) android.view.View.VISIBLE else android.view.View.GONE)
                     if (withPc) {
-                        setViewVisibility(R.id.call_lock_timer, android.view.View.GONE)
-                        setViewVisibility(R.id.call_lock_timer_beside, android.view.View.VISIBLE)
                         setViewVisibility(R.id.call_lock_pc, android.view.View.VISIBLE)
                         setTextViewText(R.id.call_lock_pc_text, LinkState.statusText())
                         setOnClickPendingIntent(R.id.call_lock_pc, LinkService.pcLinkPageIntent(this@MyInCallService))
@@ -4912,6 +4923,7 @@ class MyInCallService : InCallService() {
                     .setSmallIcon(R.drawable.ic_stat_call)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setContentIntent(pendingIntent)
+                    .setShowWhen(false)
                     .setCustomContentView(row)
                     .build()
                 return android.app.Notification.Builder.recoverBuilder(this, notification)

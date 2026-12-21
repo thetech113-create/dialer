@@ -266,6 +266,58 @@ class CallAudioButtonsTest {
     private val service = File(folder, "MyInCallService.kt").readText()
     private val bubble = File(folder, "CallBubbleOverlay.kt").readText()
 
+    private val connected = UnifiedCallState(
+        isInCall = true, primaryState = "ACTIVE", primaryNumber = "100", primaryName = "Caller",
+        isHolding = false, secondaryNumber = null, secondaryName = null, secondaryState = null,
+        isConference = false, connectTimeMillis = 20_000L
+    )
+
+    @Test
+    fun dialingNeverCountsWaitingTimeEvenIfAnotherCallIsConnected() {
+        for (phase in listOf("DIALING", "CONNECTING", "SELECT_PHONE_ACCOUNT", "RINGING", "IDLE", "DISCONNECTED")) {
+            assertNull(notificationTimerStart(phase, "100", false, connected))
+        }
+        val dialing = connected.copy(rawPrimaryState = "DIALING", secondaryState = "HOLDING",
+            secondaryNumber = "200", secondaryConnectTimeMillis = 5_000L)
+        assertNull(notificationTimerStart("ACTIVE", "100", false, dialing))
+        assertNull(notificationTimerStart("ACTIVE", "200", false, connected))
+        assertNull(notificationTimerStart("ACTIVE", "100", false, null))
+    }
+
+    @Test
+    fun timerStartsAtConnectionAndKeepsTheSameBaseOnRepostAndHold() {
+        assertNull(notificationTimerStart("ACTIVE", "100", false, connected.copy(connectTimeMillis = 0L)))
+        assertEquals(20_000L, notificationTimerStart("ACTIVE", "100", false, connected))
+        assertEquals(20_000L, notificationTimerStart("HOLDING", "100", false, connected.copy(rawPrimaryState = "HOLDING")))
+        val conference = connected.copy(isConference = true, primaryNumber = "Conference", connectTimeMillis = 40_000L)
+        assertEquals(40_000L, notificationTimerStart("CONFERENCE", "Conference", true, conference))
+        assertNull(notificationTimerStart("ACTIVE", "100", false, conference))
+        val key = service.substringAfter("private fun buildNotificationStateKey(").substringBefore(".joinToString(")
+        assertTrue(key.contains("state.connectTimeMillis") && key.contains("state.rawPrimaryState"))
+    }
+
+    @Test
+    fun measuredTalkTimeCanBridgeALateTimestampOnlyAfterAnswer() {
+        val live = connected.copy(connectTimeMillis = 0L, stateSnapshotTimeMillis = 42_000L,
+            primaryTalkDurationMillis = 2_000L, primaryTalkTimerRunning = true)
+        assertNull(notificationTimerStart("ACTIVE", "100", false, live.copy(rawPrimaryState = "DIALING")))
+        assertNull(notificationTimerStart("ACTIVE", "100", false, live.copy(isTerminal = true)))
+        assertEquals(40_000L, notificationTimerStart("ACTIVE", "100", false, live))
+        assertEquals(40_000L, notificationTimerStart("ACTIVE", "100", false,
+            live.copy(stateSnapshotTimeMillis = 43_000L, primaryTalkDurationMillis = 3_000L)))
+    }
+
+    @Test
+    fun statusBarAndRowShareOneConnectionTime() {
+        val extras = service.substringAfter("private fun NotificationCompat.Builder.applyOngoingCallExtras(")
+            .substringBefore("private fun getDefaultLauncherPackage(")
+        assertTrue(extras.contains("setUsesChronometer(timerStart != null)"))
+        assertTrue(extras.contains("setShowWhen(timerStart != null)"))
+        assertTrue(extras.contains("setWhen(timerStart ?: 0L)"))
+        assertFalse(extras.contains("creationTimeMillis"))
+        assertTrue(service.contains(".applyOngoingCallExtras(timerStart)"))
+    }
+
     @Test
     fun theNotificationIsRebuiltWhenMuteOrSpeakerChanges() {
         // The refresh loop skips a rebuild while this key is unchanged; without mute and speaker in it, "Mute" stayed.
@@ -322,13 +374,16 @@ class CallAudioButtonsTest {
         val row = builder.substringAfter("val row = android.widget.RemoteViews(").substringBefore("val lockScreenVersion = ")
         val pc = row.substringAfter("if (withPc) {").substringBefore("}")
         listOf(
-            "setViewVisibility(R.id.call_lock_timer, android.view.View.GONE)",
-            "setViewVisibility(R.id.call_lock_timer_beside, android.view.View.VISIBLE)",
             "setViewVisibility(R.id.call_lock_pc, android.view.View.VISIBLE)",
             "setTextViewText(R.id.call_lock_pc_text, LinkState.statusText())",
             "setOnClickPendingIntent(R.id.call_lock_pc, LinkService.pcLinkPageIntent(this@MyInCallService))",
         ).forEach { assertTrue(it, pc.contains(it)) }
         assertTrue(row.contains("val timer = if (withPc) R.id.call_lock_timer_beside else R.id.call_lock_timer"))
+        assertTrue(row.contains("intArrayOf(R.id.call_lock_timer, R.id.call_lock_timer_beside)"))
+        assertTrue(row.contains("val running = timerStart != null && id == timer"))
+        assertTrue(row.contains("setChronometer(id, base, null, running)"))
+        assertTrue(row.contains("setViewVisibility(id, if (running) android.view.View.VISIBLE else android.view.View.GONE)"))
+        assertTrue(row.contains("setViewVisibility(R.id.call_lock_dialing, if (dialing)"))
         // The same row, PC part included, on the lock screen and in the shade.
         assertEquals(2, Regex.escape(".setCustomContentView(row)").toRegex().findAll(builder).count())
         // Every call notification post: the PC link shares the one with the PC part, or takes its own back.

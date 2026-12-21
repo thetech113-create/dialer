@@ -4,5 +4,6 @@
     <string name="launcher_messages_label">Messages</string>
     <string name="google_webrisk_api_key"></string>
     <string name="accessibility_service_desc">Call Detection Service</string>
+    <string name="notification_dialing">Dialing…</string>
 </resources>
 
