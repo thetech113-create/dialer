@@ -17,7 +17,8 @@ class NameRingtoneTest {
         assertTrue(namePitch(1) > namePitch(0))
         assertTrue(namePitch(2) < namePitch(1))
         assertEquals(namePitch(0), namePitch(3))
-        assertTrue(namePause(2) > namePause(0))
+        assertTrue(namePause(false) >= 4000L)
+        assertTrue(namePause(true) < 250L)
     }
 
     @Test fun voiceBranchReturnsBeforeOtherSoundsAndResetsOnStop() {
@@ -53,7 +54,8 @@ class NameRingtoneTest {
         assertTrue(music.all { it.toInt() in -6000..6000 })
         val voice = musicalName(ShortArray(16000) { 16000 }, 16000, 0)
         assertTrue(voice.size > 12000)
-        assertTrue(voice[5000] > 6000)
+        assertArrayEquals(music.copyOf(8000), voice.copyOf(8000))
+        assertTrue(voice[13000] > 6000)
         assertFalse(voice.contentEquals(musicalName(ShortArray(16000) { 16000 }, 16000, 1)))
     }
 
@@ -70,5 +72,18 @@ class NameRingtoneTest {
         assertTrue(mix.drop(44).any { it.toInt() != 0 })
         wav.putShort(22, 2)
         assertTrue(runCatching { renderNameWave(wav.array(), 0) }.isFailure)
+    }
+
+    @Test fun sameContactKeepsTheTuneAndFourSecondsOfMusicSeparateNames() {
+        val rate = 16000
+        val voice = ShortArray(rate) { 16000 }
+        fun render(id: Long) = musicalName(voice, rate, 0, id)
+        val first = render(101)
+        assertArrayEquals(first, render(101))
+        assertFalse(first.contentEquals(render(102)))
+        assertTrue(first.size >= 4 * rate)
+        val tail = first.takeLast(4 * rate)
+        assertTrue(tail.all { it.toInt() in -6000..6000 })
+        assertTrue(tail.chunked(rate / 2).all { slot -> slot.any { kotlin.math.abs(it.toInt()) > 500 } })
     }
 }

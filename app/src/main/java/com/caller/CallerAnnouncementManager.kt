@@ -174,6 +174,7 @@ object CallerAnnouncementManager {
     }
 
     private val namePlayer = NamePlayer(mainHandler)
+    private var melodySeed = 0L
     @Volatile private var nameNote = -1
 
     private val repeatRunnable = object : Runnable {
@@ -309,7 +310,7 @@ object CallerAnnouncementManager {
                         private fun nameResult(id: String?, success: Boolean): Boolean {
                             if (id == null || !id.startsWith("name_ring_")) return false
                             mainHandler.post {
-                                namePlayer.finishSynthesis(id, success, nameNote - 1, ringAudioAttributes) {
+                                namePlayer.finishSynthesis(id, success, nameNote - 1, melodySeed, ringAudioAttributes) {
                                     onDone("musical_name")
                                 }
                             }
@@ -328,7 +329,7 @@ object CallerAnnouncementManager {
                             mainHandler.removeCallbacks(repeatRunnable)
                             val preview = !shouldKeepAnnouncing && nameNote in 1..2
                             if (preview || (shouldKeepAnnouncing && isDeviceStillRinging(appCtx))) {
-                                val pause = if (nameNote > 0) namePause(nameNote - 1) else REPEAT_DELAY_MS
+                                val pause = if (nameNote > 0) namePause(utteranceId == "musical_name") else REPEAT_DELAY_MS
                                 mainHandler.postDelayed(repeatRunnable, pause)
                             }
                         }
@@ -746,6 +747,7 @@ object CallerAnnouncementManager {
         val cleaned = if (asContactName && isIndianNamesEnabled(context)) indianNameForEnglishVoice(typed) else typed
         if (shouldKeepAnnouncing) return
         namePlayer.stop()
+        melodySeed = typed.hashCode().toLong()
         nameNote = if (isNameRingtoneEnabled(context)) 0 else -1
         val text = if (nameNote >= 0) cleaned else buildIncomingCallAnnouncementPhrase(cleaned)
         val appCtx = safeAppContext(context)
@@ -765,7 +767,8 @@ object CallerAnnouncementManager {
         }
     }
 
-    fun startNameRingtone(context: Context, savedName: String) {
+    fun startNameRingtone(context: Context, savedName: String, contactId: Long) {
+        melodySeed = contactId
         val name = if (isIndianNamesEnabled(context)) indianNameForEnglishVoice(savedName) else savedName
         announce(context, name, repeatWhileRinging = true, nameOnly = true)
     }
@@ -1099,7 +1102,7 @@ fun CallerAnnouncementSettingsCard(
     SettingsGroup {
         SettingsSwitchRow(
             "Musical name ringtone",
-            "Repeat the saved name to a melody with soft chimes. Unsaved numbers use your usual ringtone.",
+            "Each contact gets a tune with four seconds of music between names. Unsaved numbers use your usual ringtone.",
             nameRingtone
         ) { enabled ->
             nameRingtone = enabled

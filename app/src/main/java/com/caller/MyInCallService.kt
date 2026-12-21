@@ -2159,7 +2159,9 @@ class MyInCallService : InCallService() {
                 }
             }
 
-            private fun getContactRingtone(safeContext: Context, phoneNumber: String): Pair<Uri?, String?>? {
+            private data class ContactRingtone(val uri: Uri?, val name: String?, val id: Long)
+
+            private fun getContactRingtone(safeContext: Context, phoneNumber: String): ContactRingtone? {
                 if (phoneNumber.isBlank()) return null
                 return try {
                     val lookupUri = Uri.withAppendedPath(
@@ -2168,14 +2170,17 @@ class MyInCallService : InCallService() {
                     )
                     safeContext.contentResolver.query(
                         lookupUri,
-                        arrayOf(ContactsContract.PhoneLookup.CUSTOM_RINGTONE, ContactsContract.PhoneLookup.DISPLAY_NAME),
+                        arrayOf(ContactsContract.PhoneLookup.CUSTOM_RINGTONE, ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup._ID),
                         null,
                         null,
                         null
                     )?.use { cursor ->
                         if (cursor.moveToFirst()) {
                             val customRingtoneStr = cursor.getString(0)
-                            customRingtoneStr?.takeIf { it.isNotBlank() }?.let(Uri::parse) to cursor.getString(1)
+                            ContactRingtone(
+                                customRingtoneStr?.takeIf { it.isNotBlank() }?.let(Uri::parse),
+                                cursor.getString(1), cursor.getLong(2)
+                            )
                         } else null
                     }
                 } catch (e: Exception) {
@@ -2255,13 +2260,13 @@ class MyInCallService : InCallService() {
 
                 val safeContext = getSafeRingtoneContext()
                 val contact = getContactRingtone(safeContext, phoneNumber)
-                val name = ringtoneName(CallerAnnouncementManager.isNameRingtoneEnabled(this), contact?.second)
-                if (name != null) {
+                val name = ringtoneName(CallerAnnouncementManager.isNameRingtoneEnabled(this), contact?.name)
+                if (contact != null && name != null) {
                     nameRingtonePlaying = true
-                    CallerAnnouncementManager.startNameRingtone(this, name)
+                    CallerAnnouncementManager.startNameRingtone(this, name, contact.id)
                     return
                 }
-                val customRingtoneUri = contact?.first
+                val customRingtoneUri = contact?.uri
                 val defaultRingtoneUri = runCatching {
                     RingtoneManager.getActualDefaultRingtoneUri(safeContext, RingtoneManager.TYPE_RINGTONE)
                 }.getOrNull()

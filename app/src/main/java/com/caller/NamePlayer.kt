@@ -39,7 +39,7 @@ internal class NamePlayer(private val handler: Handler) {
         }.onFailure { fallback?.invoke() }
     }
 
-    fun finishSynthesis(id: String, success: Boolean, note: Int, attrs: AudioAttributes, done: () -> Unit) {
+    fun finishSynthesis(id: String, success: Boolean, note: Int, melodySeed: Long, attrs: AudioAttributes, done: () -> Unit) {
         val out = file?.takeIf { it.name == id } ?: return
         if (!success) {
             fallback?.invoke()
@@ -48,7 +48,7 @@ internal class NamePlayer(private val handler: Handler) {
         thread(name = "NameRingtone") {
             val result = runCatching {
                 require(out.length() in 45L..4000000L)
-                val mix = renderNameWave(out.readBytes(), note)
+                val mix = renderNameWave(out.readBytes(), note, melodySeed)
                 // Never recreate a file deleted by stop().
                 java.nio.file.Files.write(out.toPath(), mix, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
                     java.nio.file.StandardOpenOption.WRITE)
